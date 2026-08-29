@@ -170,6 +170,33 @@ public sealed class G4DriveBrowserTests
         Assert.Equal("item.bin", Assert.Single(document.Items).Name);
     }
 
+    [Fact]
+    public async Task 账号认证事件在Ui投影完成后自动刷新目录()
+    {
+        var session = new FakeSession(false);
+        var api = new ControlledFileApi();
+        var dispatcher = new QueuedDispatcher();
+        using var document = CreateDocument(session, api, dispatcher: dispatcher);
+
+        Assert.True(document.IsAuthenticationRequired);
+        session.SignInForTest();
+
+        // 发布线程只允许排队；在 UI 消费账号快照之前，Document 仍保持原来的未登录投影。
+        Assert.False(document.IsAuthenticated);
+        dispatcher.Drain();
+        Assert.True(document.IsAuthenticated);
+        Assert.Equal(DriveBrowserState.Loading, document.State);
+
+        var call = await api.TakeCallAsync();
+        call.Complete(Page("/", "after-login.bin"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (dispatcher.PendingCount == 0) await Task.Delay(10, timeout.Token);
+        dispatcher.Drain();
+
+        Assert.Equal(DriveBrowserState.Ready, document.State);
+        Assert.Equal("after-login.bin", Assert.Single(document.Items).Name);
+    }
+
     private static readonly object AvaloniaGate = new();
     private static bool _avaloniaInitialized;
 
@@ -275,6 +302,11 @@ public sealed class G4DriveBrowserTests
         public void SignOutForTest()
         {
             _snapshot = _snapshot with { State = AccountSessionState.SignedOut, Account = null };
+            Changed?.Invoke(this, _snapshot);
+        }
+        public void SignInForTest()
+        {
+            _snapshot = AuthenticatedSnapshot();
             Changed?.Invoke(this, _snapshot);
         }
         private static AccountSessionSnapshot AuthenticatedSnapshot() => new(

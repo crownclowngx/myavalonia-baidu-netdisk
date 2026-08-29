@@ -202,12 +202,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private async Task LoginAsync()
     {
-        // 登录窗口属于 UI 协调边界。这里保留 UI 同步上下文；LoadAsync 自身也会把所有绑定状态投递到
-        // IUiDispatcher，从而同时兼容 Standalone 和可能从后台激活 Document 的真实 Host。
-        if (await _loginDialog.ShowAsync(_lifetime.ClosingToken) && !_lifetime.IsClosing)
-        {
-            await LoadAsync(CurrentPath, 0, _lifetime.ClosingToken);
-        }
+        // 登录窗口只负责完成认证。账号从未登录变为已登录后的目录刷新统一由 OnAccountChanged 驱动，
+        // 避免“会话已经认证，但账号投影仍在 UI Dispatcher 排队”时用旧 IsAuthenticated 提前返回。
+        await _loginDialog.ShowAsync(_lifetime.ClosingToken);
     }
 
     private async Task LogoutAsync()
@@ -305,7 +302,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         return result;
     }
 
-    private void OnAccountChanged(object? sender, AccountSessionSnapshot snapshot) => _dispatcher.Post(() => ApplyAccountSnapshot(snapshot));
+    private void OnAccountChanged(object? sender, AccountSessionSnapshot snapshot) =>
+        _dispatcher.Post(() => ApplyAccountSnapshotAndRefresh(snapshot));
 
     private void OnRemoteDirectoryChanged(object? sender, RemoteDirectoryChanged change)
     {
@@ -331,6 +329,19 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             _items.Clear();
             SelectedItem = null;
             SetState(DriveBrowserState.AuthenticationRequired, snapshot.SafeMessage ?? "请先登录百度网盘。");
+        }
+    }
+
+    private void ApplyAccountSnapshotAndRefresh(AccountSessionSnapshot snapshot)
+    {
+        var wasAuthenticated = IsAuthenticated;
+        ApplyAccountSnapshot(snapshot);
+
+        // Changed 可能来自登录轮询、启动恢复或未来的账号切换。只在“未登录 → 已登录”的边沿刷新一次，
+        // 后续同账号状态通知不会重复请求；退出仍由 ApplyAccountSnapshot 清空列表并显示登录入口。
+        if (!wasAuthenticated && IsAuthenticated && !_lifetime.IsClosing && CanLoad())
+        {
+            RefreshCommand.Execute(null);
         }
     }
 
