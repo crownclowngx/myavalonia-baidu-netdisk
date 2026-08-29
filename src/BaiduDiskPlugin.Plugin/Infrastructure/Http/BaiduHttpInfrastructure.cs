@@ -94,6 +94,23 @@ internal static class BaiduApiErrorParser
         return new BaiduApiException(category, $"百度服务请求失败（HTTP {status?.ToString() ?? "未知"}）。", errno);
     }
 
+    /// <summary>
+    /// 为已显式读取状态码的流式请求创建不包含 URL、Token、dlink 或响应正文的安全异常。
+    /// </summary>
+    public static BaiduApiException FromHttpStatus(int status)
+    {
+        var category = status switch
+        {
+            (int)HttpStatusCode.Unauthorized => BaiduErrorCategory.Authentication,
+            (int)HttpStatusCode.Forbidden => BaiduErrorCategory.Permission,
+            (int)HttpStatusCode.NotFound => BaiduErrorCategory.NotFound,
+            429 => BaiduErrorCategory.RateLimited,
+            >= 500 => BaiduErrorCategory.TransientNetwork,
+            _ => BaiduErrorCategory.Unknown
+        };
+        return new BaiduApiException(category, $"百度服务请求失败（HTTP {status}）。");
+    }
+
     public static string Redact(string? text)
     {
         if (string.IsNullOrEmpty(text))

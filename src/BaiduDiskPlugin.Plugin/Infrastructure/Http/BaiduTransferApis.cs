@@ -1,6 +1,8 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Domain.Transfers;
@@ -103,6 +105,8 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
 
 internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdapter, IBaiduDownloadApi
 {
+    private const int MaxDownloadRedirects = 10;
+
     public Task<DownloadMetadata> GetMetadataAsync(string accessToken, long fileSystemId, CancellationToken cancellationToken) =>
         ExecuteAsync(async () =>
         {
@@ -126,10 +130,55 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
         });
 
     public Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => downloadUri.AbsoluteUri
-            .WithHeader("User-Agent", "pan.baidu.com")
-            .SetQueryParam("access_token", accessToken)
-            .GetStreamAsync(HttpCompletionOption.ResponseHeadersRead, cancellationToken));
+        ExecuteAsync(() => OpenReadFollowingRedirectsAsync(accessToken, downloadUri, cancellationToken));
+
+    private static async Task<Stream> OpenReadFollowingRedirectsAsync(
+        string accessToken,
+        Uri downloadUri,
+        CancellationToken cancellationToken)
+    {
+        var current = downloadUri;
+        for (var redirectCount = 0; redirectCount <= MaxDownloadRedirects; redirectCount++)
+        {
+            // 百度返回的 dlink 通常还会跳转到实际 CDN。官方 SDK 通过 Token Transport 给每一跳
+            // 都重新注入 access_token；Flurl 的自动重定向既不会复制初始 URL 的查询参数，也不保证
+            // 转发请求级 User-Agent。显式处理每一跳可确保最终 CDN 同时收到 Token 和规定的 UA。
+            var response = await current.AbsoluteUri
+                .WithAutoRedirect(false)
+                .AllowAnyHttpStatus()
+                .WithHeader("User-Agent", "pan.baidu.com")
+                .SetQueryParam("access_token", accessToken)
+                .GetAsync(HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (response.StatusCode is >= 300 and <= 399
+                && response.ResponseMessage.Headers.Location is { } location)
+            {
+                response.Dispose();
+                if (redirectCount == MaxDownloadRedirects)
+                    throw new BaiduApiException(BaiduErrorCategory.TransientNetwork, "百度下载重定向次数超过安全上限。");
+
+                var next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                if (next.Scheme != Uri.UriSchemeHttp && next.Scheme != Uri.UriSchemeHttps
+                    || current.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
+                    throw new BaiduApiException(BaiduErrorCategory.Permission, "百度下载返回了不安全的重定向地址。");
+                current = next;
+                continue;
+            }
+
+            if (response.StatusCode != (int)HttpStatusCode.OK)
+            {
+                var statusCode = response.StatusCode;
+                response.Dispose();
+                throw BaiduApiErrorParser.FromHttpStatus(statusCode);
+            }
+
+            var stream = await response.GetStreamAsync().ConfigureAwait(false);
+            return new ResponseOwnedStream(stream, response);
+        }
+
+        throw new BaiduApiException(BaiduErrorCategory.TransientNetwork, "百度下载重定向次数超过安全上限。");
+    }
 
     private sealed class MetadataDto : ErrorFieldsDto
     {
@@ -142,5 +191,53 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
         [JsonPropertyName("size")] public long Size { get; init; }
         [JsonPropertyName("md5")] public string? Md5 { get; init; }
         [JsonPropertyName("dlink")] public string? Dlink { get; init; }
+    }
+
+    /// <summary>
+    /// 将最终 HTTP 响应的生命周期绑定到内容流，调用方释放流时一并归还连接资源。
+    /// </summary>
+    private sealed class ResponseOwnedStream(Stream inner, IFlurlResponse response) : Stream
+    {
+        private bool _disposed;
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(buffer, cancellationToken);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            inner.ReadAsync(buffer, offset, count, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => inner.Write(buffer);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(buffer, cancellationToken);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                inner.Dispose();
+                response.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            await inner.DisposeAsync().ConfigureAwait(false);
+            response.Dispose();
+            GC.SuppressFinalize(this);
+        }
     }
 }

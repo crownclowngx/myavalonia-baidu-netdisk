@@ -186,6 +186,8 @@ public sealed class G7DownloadTests
         Assert.Equal(2, server.RequestLines.Count);
         Assert.Contains("access_token=access-secret", server.RequestLines[0], StringComparison.Ordinal);
         Assert.Contains("/payload", server.RequestLines[1], StringComparison.Ordinal);
+        Assert.Contains("access_token=access-secret", server.RequestLines[1], StringComparison.Ordinal);
+        Assert.Equal(["pan.baidu.com", "pan.baidu.com"], server.UserAgents);
     }
 
     [Fact]
@@ -355,6 +357,7 @@ public sealed class G7DownloadTests
         public Uri StartUri { get; }
         public Task Completion { get; }
         public List<string> RequestLines { get; } = [];
+        public List<string> UserAgents { get; } = [];
 
         private async Task RunAsync(int port)
         {
@@ -364,7 +367,14 @@ public sealed class G7DownloadTests
                 await using var stream = client.GetStream();
                 using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
                 RequestLines.Add(await reader.ReadLineAsync() ?? string.Empty);
-                while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
+                string? line;
+                string? userAgent = null;
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
+                {
+                    if (line.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase))
+                        userAgent = line["User-Agent:".Length..].Trim();
+                }
+                UserAgents.Add(userAgent ?? string.Empty);
                 byte[] body;
                 string header;
                 if (index == 0)

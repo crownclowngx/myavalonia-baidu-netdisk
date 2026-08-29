@@ -13,6 +13,11 @@
 fs_id、size、可选 MD5 和 dlink：文件显示名与保存路径已经在目录列表及任务提交阶段冻结，HTTP Adapter
 不得再把一个非下载必要的展示字段当成门禁，避免任务在打开下载流之前被错误判为失败。
 
+同一次回归还确认 dlink 会跳转到实际 CDN。初始请求和每一次重定向都必须重新注入 access_token，并持续
+使用 `User-Agent: pan.baidu.com`；只给初始 dlink 加 Token 会使最终 CDN 请求返回 HTTP 403。实现通过
+最多 10 跳的显式流式重定向循环构造每一跳请求，与官方 SDK 的 Token Transport 语义保持一致；同时拒绝
+HTTPS 降级、把最终响应生命周期绑定到内容流，并继续禁止把 Token 和 dlink 写入任务、日志或异常。
+
 数据先写到目标同目录、含 Task ID 的 `.part`；写入完成后 flush-to-disk，校验长度和可用 MD5，最后用
 `File.Move(overwrite:false)` 原子发布。已有文件时依次选择 `name (1).ext`，检查与 Move 之间发生竞争也继续编号，
 绝不覆盖。失败、取消、校验错误和发布失败均在 finally 清理临时文件。
