@@ -1,5 +1,4 @@
 using MyAvaloniaManagement.PluginSdk;
-using MyAvaloniaManagement.PluginSdk.UI;
 
 namespace BaiduDiskPlugin.Constants;
 
@@ -7,18 +6,11 @@ public static class PluginIds
 {
     public static readonly PluginId Plugin = new("myavalonia.plugin.baidu.netdisk");
 
-    public static readonly DocumentTypeId MainDocument =
-        new("myavalonia.plugin.baidu.netdisk.document.main");
+    /// <summary>网盘浏览 Document 的稳定身份。</summary>
+    public static readonly DocumentTypeId DriveBrowserDocument =
+        new("myavalonia.plugin.baidu.netdisk.document.drive-browser");
 
-    /// <summary>获取模板示例文档向工作台公开的唯一命令身份。</summary>
-    /// <remarks>
-    /// 命令身份使用插件自己的命名空间，不能复用显示名称或 <see cref="System.Windows.Input.ICommand"/>
-    /// 实例作为跨菜单、快捷键和命令面板的公共身份。
-    /// </remarks>
-    public static readonly CommandId ApplyWorkbenchMessage =
-        new("myavalonia.plugin.baidu.netdisk.command.main.apply-workbench-message");
-
-    /// <summary>获取示例命令在 Host Tools 共享菜单中的独立展示身份。</summary>
-    public static readonly CommandPlacementId ApplyWorkbenchMessageMenu =
-        new("myavalonia.plugin.baidu.netdisk.command-placement.menu.tools.apply-workbench-message");
+    /// <summary>传输中心 Tool 的稳定身份。</summary>
+    public static readonly ToolTypeId TransferCenterTool =
+        new("myavalonia.plugin.baidu.netdisk.tool.transfer-center");
 }

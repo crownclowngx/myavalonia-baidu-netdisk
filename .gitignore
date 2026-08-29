@@ -1,4 +1,5 @@
 /src/BaiduDiskPlugin.Plugin/obj
+/src/BaiduDiskPlugin.Plugin/bin
 /src/BaiduDiskPlugin.Standalone/bin
 /tests/BaiduDiskPlugin.Tests/bin
 /tests/BaiduDiskPlugin.Tests/obj

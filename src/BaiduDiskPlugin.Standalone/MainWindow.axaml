@@ -2,9 +2,13 @@
     x:Class="BaiduDiskPlugin.Standalone.MainWindow"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:views="using:BaiduDiskPlugin.Features.Main"
     Width="900"
     Height="600"
     Title="BaiduDiskPlugin Standalone">
-  <views:MainView />
+  <Border Padding="24">
+    <StackPanel Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+      <TextBlock FontSize="22" FontWeight="SemiBold" Text="百度网盘插件" />
+      <TextBlock Text="G0 基线已冻结，业务界面将在后续实施包中接入。" />
+    </StackPanel>
+  </Border>
 </Window>

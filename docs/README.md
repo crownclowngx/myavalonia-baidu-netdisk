@@ -40,6 +40,7 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 2. [临时部署、正式发布与验收](deployment-and-release.md)
 3. [Workflow Action Provider 与 Consumer 接入](workflow-actions.md)
 4. [Workbench Command 开发说明](workbench-commands.md)
+5. [百度网盘开放 API 基础能力实施计划](design/baidu-open-api-basic-capabilities-plan.md)
 
 ## 开发前记住
 

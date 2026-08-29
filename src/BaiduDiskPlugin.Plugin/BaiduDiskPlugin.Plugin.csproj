@@ -13,9 +13,15 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Flurl.Http" />
     <PackageReference Include="MyAvaloniaManagement.Plugin.Build" PrivateAssets="all" />
     <PackageReference Include="MyAvaloniaManagement.PluginSdk" />
     <PackageReference Include="MyAvaloniaManagement.PluginSdk.UI" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ManagedPluginPrivatePackage Include="Flurl;Flurl.Http;System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
 
 </Project>
