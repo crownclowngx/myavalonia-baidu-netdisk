@@ -1,5 +1,6 @@
 using System.Net.Http;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Infrastructure.Http;

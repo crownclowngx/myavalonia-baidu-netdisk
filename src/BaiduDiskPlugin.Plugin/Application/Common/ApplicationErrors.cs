@@ -1,19 +1,6 @@
-namespace BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 
-public enum BaiduErrorCategory
-{
-    Authentication,
-    Permission,
-    NotFound,
-    Conflict,
-    Quota,
-    RateLimited,
-    TransientNetwork,
-    Validation,
-    Integrity,
-    LocalIo,
-    Unknown
-}
+namespace BaiduDiskPlugin.Application.Common;
 
 /// <summary>离开基础设施边界后唯一允许传播的百度 API 异常。</summary>
 public sealed class BaiduApiException : Exception

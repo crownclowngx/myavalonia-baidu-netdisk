@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Features.Login;

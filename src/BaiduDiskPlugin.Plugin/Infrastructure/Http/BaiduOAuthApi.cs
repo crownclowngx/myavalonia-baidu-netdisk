@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;

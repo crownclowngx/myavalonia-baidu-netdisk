@@ -98,9 +98,10 @@ public sealed class G4DriveBrowserTests
         lock (AvaloniaGate)
         {
             if (_avaloniaInitialized) return;
-            AppBuilder.Configure<TestApplication>()
-                .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-                .SetupWithoutStarting();
+            if (Avalonia.Application.Current is null)
+                AppBuilder.Configure<TestApplication>()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+                    .SetupWithoutStarting();
             _avaloniaInitialized = true;
         }
     }

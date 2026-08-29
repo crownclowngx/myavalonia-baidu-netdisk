@@ -1,0 +1,30 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Border.transfer-content">
+    <Setter Property="Padding" Value="12" />
+    <Setter Property="MinWidth" Value="300" />
+  </Style>
+  <Style Selector="Button.transfer-filter, Button.transfer-action">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="CornerRadius" Value="3" />
+  </Style>
+  <Style Selector="ListBox.transfer-list">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="ListBox.transfer-list ListBoxItem">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,0,0,6" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Border.transfer-row">
+    <Setter Property="Padding" Value="9" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="TextBlock.transfer-caption">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Opacity" Value="0.68" />
+  </Style>
+</Styles>

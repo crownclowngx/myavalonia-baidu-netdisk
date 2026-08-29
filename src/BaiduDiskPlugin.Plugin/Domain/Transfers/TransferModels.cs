@@ -1,4 +1,5 @@
 using BaiduDiskPlugin.Domain.RemoteFiles;
+using BaiduDiskPlugin.Domain.Errors;
 
 namespace BaiduDiskPlugin.Domain.Transfers;
 
@@ -48,8 +49,9 @@ public sealed record TransferTaskRecord(
     string? ExpectedMd5,
     TransferTaskStatus Status,
     long TransferredBytes,
+    double BytesPerSecond,
     int Attempt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    BaiduDiskPlugin.Application.Common.BaiduErrorCategory? ErrorCategory,
+    BaiduErrorCategory? ErrorCategory,
     string? SafeError);

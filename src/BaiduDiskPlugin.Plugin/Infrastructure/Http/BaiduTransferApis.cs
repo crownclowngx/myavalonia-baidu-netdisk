@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Domain.Transfers;
+using BaiduDiskPlugin.Domain.Errors;
 using Flurl.Http;
 
 namespace BaiduDiskPlugin.Infrastructure.Http;
@@ -116,7 +117,7 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
                 .GetJsonAsync<MetadataDto>(cancellationToken: cancellationToken);
             dto.EnsureSuccess();
             var item = dto.List?.SingleOrDefault()
-                ?? throw new Application.Common.BaiduApiException(Application.Common.BaiduErrorCategory.NotFound, "百度服务未返回下载文件信息。");
+                ?? throw new Application.Common.BaiduApiException(BaiduErrorCategory.NotFound, "百度服务未返回下载文件信息。");
             return new DownloadMetadata(
                 item.FileSystemId,
                 item.FileName.Required("server_filename"),

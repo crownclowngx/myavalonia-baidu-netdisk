@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Authentication;
 using Flurl.Http;
 using Flurl.Http.Configuration;

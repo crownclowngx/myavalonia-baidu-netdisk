@@ -49,7 +49,6 @@ public sealed class G3LifecycleAndPersistenceTests
         var runtime = new RecordingRuntime();
         var lifecycle = new BaiduDiskPluginLifecycle(
             new BaiduDiskDataPaths(directory.Path),
-            new MemoryTaskStore(),
             account,
             runtime,
             readiness);
@@ -73,7 +72,6 @@ public sealed class G3LifecycleAndPersistenceTests
         readiness.Changed += (_, snapshot) => states.Add(snapshot.State);
         var lifecycle = new BaiduDiskPluginLifecycle(
             new BaiduDiskDataPaths(directory.Path),
-            new MemoryTaskStore(),
             new CompletedAccountSession(),
             new RecordingRuntime(),
             readiness);
@@ -110,6 +108,7 @@ public sealed class G3LifecycleAndPersistenceTests
         100,
         "abc",
         status,
+        0,
         0,
         0,
         new DateTimeOffset(2026, 8, 29, 0, 0, 0, TimeSpan.Zero),

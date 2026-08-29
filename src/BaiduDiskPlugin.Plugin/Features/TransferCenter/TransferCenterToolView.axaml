@@ -1,0 +1,52 @@
+<UserControl
+    x:Class="BaiduDiskPlugin.Features.TransferCenter.TransferCenterToolView"
+    x:Name="Root"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:BaiduDiskPlugin.Features.TransferCenter"
+    x:DataType="vm:TransferCenterToolViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://BaiduDiskPlugin.Plugin/Features/TransferCenter/TransferCenterToolStyles.axaml" />
+  </UserControl.Styles>
+  <Border Classes="transfer-content">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+      <StackPanel Spacing="2">
+        <TextBlock FontSize="17" FontWeight="SemiBold" Text="传输中心" />
+        <TextBlock Classes="transfer-caption" Text="上传与下载在后台各自串行执行" />
+      </StackPanel>
+
+      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+        <Button Classes="transfer-filter" Content="活动" Command="{Binding ShowActiveCommand}" AutomationProperties.Name="显示活动传输" />
+        <Button Classes="transfer-filter" Content="完成" Command="{Binding ShowCompletedCommand}" AutomationProperties.Name="显示已完成传输" />
+        <Button Classes="transfer-filter" Content="失败" Command="{Binding ShowFailedCommand}" AutomationProperties.Name="显示失败传输" />
+      </StackPanel>
+
+      <Grid Grid.Row="2">
+        <ListBox Classes="transfer-list" ItemsSource="{Binding Items}">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:TransferTaskRowViewModel">
+              <Border Classes="transfer-row" AutomationProperties.Name="{Binding DisplayName}">
+                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1" Classes="transfer-caption" Text="{Binding DirectionText}" />
+                  <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
+                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                    <TextBlock Classes="transfer-caption" Text="{Binding StatusText}" />
+                    <TextBlock Classes="transfer-caption" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="transfer-caption" Text="{Binding SpeedText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                    <Button Classes="transfer-action" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" AutomationProperties.Name="取消传输" />
+                    <Button Classes="transfer-action" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" AutomationProperties.Name="重试传输" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Opacity="0.65" />
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

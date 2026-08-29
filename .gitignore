@@ -3,4 +3,5 @@
 /src/BaiduDiskPlugin.Standalone/bin
 /tests/BaiduDiskPlugin.Tests/bin
 /tests/BaiduDiskPlugin.Tests/obj
+/tests/BaiduDiskPlugin.Tests/TestResults
 /src/BaiduDiskPlugin.Standalone/obj

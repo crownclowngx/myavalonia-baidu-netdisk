@@ -7,7 +7,6 @@ namespace BaiduDiskPlugin.Plugin;
 /// <summary>百度网盘插件级资源的唯一初始化与关闭所有者。</summary>
 internal sealed class BaiduDiskPluginLifecycle(
     IBaiduDiskDataPaths paths,
-    ITransferTaskStore taskStore,
     IBaiduAccountSession accountSession,
     ITransferRuntimeLifecycle transferRuntime,
     BaiduDiskPluginReadiness readiness) : IPluginLifecycle
@@ -21,7 +20,6 @@ internal sealed class BaiduDiskPluginLifecycle(
         try
         {
             Directory.CreateDirectory(paths.DataDirectory);
-            _ = await taskStore.LoadAsync(cancellationToken).ConfigureAwait(false);
             await accountSession.InitializeAsync(cancellationToken).ConfigureAwait(false);
             await transferRuntime.StartAsync(cancellationToken).ConfigureAwait(false);
             readiness.Set(BaiduDiskReadinessState.Ready, "百度网盘插件已就绪。");

@@ -1,4 +1,5 @@
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;
 
