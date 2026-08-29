@@ -17,7 +17,7 @@ internal sealed class DownloadSubmissionService(IBaiduAccountSession session, IB
         var now = clock.UtcNow;
         var task = new TransferTaskRecord(
             Guid.NewGuid(), TransferDirection.Download, account.AccountId, account.Generation, remoteFile.Name,
-            remoteFile.Path.Value, fullPath, remoteFile.FileSystemId, remoteFile.Size, remoteFile.Md5,
+            remoteFile.Path.Value, fullPath, remoteFile.FileSystemId, remoteFile.Size, Md5Digest.Normalize(remoteFile.Md5),
             TransferTaskStatus.Queued, 0, 0, 0, now, now, null, null);
         await coordinator.SubmitAsync(task, cancellationToken).ConfigureAwait(false);
         return task.Id;

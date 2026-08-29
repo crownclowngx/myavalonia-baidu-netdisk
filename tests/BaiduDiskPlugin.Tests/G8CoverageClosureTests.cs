@@ -224,12 +224,13 @@ public sealed class G8CoverageClosureTests
         if (completed.CanOpenDirectory) await completed.OpenDirectoryCommand.ExecuteAsync(null);
         tool.ShowFailedCommand.Execute(null);
         Assert.Equal(2, tool.Items.Count);
-        foreach (var row in tool.Items)
+        foreach (var row in tool.Items.ToArray())
         {
             _ = row.DirectionText; _ = row.StatusText; _ = row.DetailText; _ = row.RecoveryText;
             _ = row.ProgressPercent; _ = row.CanCancel; _ = row.CanRetry; _ = row.CanOpenDirectory;
             await row.RetryCommand.ExecuteAsync(null);
         }
+        Assert.Equal(TransferTaskFilter.Active, tool.Filter);
         tool.ShowActiveCommand.Execute(null);
         foreach (var row in tool.Items)
         {

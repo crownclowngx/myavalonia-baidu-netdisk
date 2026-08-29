@@ -125,7 +125,7 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
             return new DownloadMetadata(
                 item.FileSystemId,
                 Math.Max(0, item.Size),
-                item.Md5,
+                Md5Digest.Normalize(item.Md5),
                 new Uri(item.Dlink.Required("dlink")));
         });
 

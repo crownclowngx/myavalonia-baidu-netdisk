@@ -43,6 +43,30 @@ public sealed record UploadedFile(long FileSystemId, RemotePath Path, long Size,
 /// </remarks>
 public sealed record DownloadMetadata(long FileSystemId, long Size, string? Md5, Uri DownloadUri);
 
+/// <summary>集中判断百度返回的字符串能否作为标准 MD5 摘要参与完整性校验。</summary>
+internal static class Md5Digest
+{
+    /// <summary>
+    /// 仅接受 32 位十六进制摘要并规范为小写；缺失或包含非十六进制字符时返回 <see langword="null"/>。
+    /// </summary>
+    /// <remarks>
+    /// 真实服务可能在 md5 字段返回不可作为文件摘要使用的值。此时长度仍是硬校验，但不能拿无效字符串
+    /// 与本地真实 MD5 比较，否则文件已经完整下载也会被永久误判为损坏。
+    /// </remarks>
+    public static string? Normalize(string? value)
+    {
+        if (value is null || value.Length != 32) return null;
+        foreach (var character in value)
+        {
+            if (character is not (>= '0' and <= '9')
+                and not (>= 'a' and <= 'f')
+                and not (>= 'A' and <= 'F'))
+                return null;
+        }
+        return value.ToLowerInvariant();
+    }
+}
+
 /// <summary>允许跨进程持久化的传输事实；刻意不包含 access token 或 dlink。</summary>
 public sealed record TransferTaskRecord(
     Guid Id,

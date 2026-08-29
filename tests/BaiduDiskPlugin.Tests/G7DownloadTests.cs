@@ -81,6 +81,23 @@ public sealed class G7DownloadTests
     }
 
     [Fact]
+    public async Task 服务端Md5不是标准十六进制时只执行长度硬校验()
+    {
+        using var directory = new TemporaryDirectory();
+        var content = CreateContent(100);
+        var target = Path.Combine(directory.Path, "invalid-server-md5.bin");
+        var invalidMd5 = "b3ca495e4mb94a152b58cd69c4c5857b";
+        var api = new RecordingDownloadApi(content) { MetadataMd5 = invalidMd5 };
+        var task = TaskFor(target, content) with { ExpectedMd5 = invalidMd5 };
+        var executor = new BaiduDownloadExecutor(new AuthenticatedSession(), api);
+
+        await executor.ExecuteAsync(task, new CaptureProgress(), CancellationToken.None);
+
+        Assert.Equal(content, await File.ReadAllBytesAsync(target));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.part"));
+    }
+
+    [Fact]
     public async Task 取消会清理临时文件且不发布最终文件()
     {
         using var directory = new TemporaryDirectory();
@@ -141,7 +158,7 @@ public sealed class G7DownloadTests
             errno = 0,
             // 真实服务并不保证 filemetas 返回 server_filename。名称已经在目录列表和任务提交阶段冻结，
             // 下载适配器只应要求 fs_id、size 与 dlink 等下载链必要字段。
-            list = new[] { new { fs_id = 42, size = 9, md5 = "abc", dlink = "https://download.test/one-time" } }
+            list = new[] { new { fs_id = 42, size = 9, md5 = "0123456789abcdef0123456789abcdef", dlink = "https://download.test/one-time" } }
         });
         var api = new BaiduDownloadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
@@ -149,7 +166,7 @@ public sealed class G7DownloadTests
 
         Assert.Equal(42, metadata.FileSystemId);
         Assert.Equal(9, metadata.Size);
-        Assert.Equal("abc", metadata.Md5);
+        Assert.Equal("0123456789abcdef0123456789abcdef", metadata.Md5);
         Assert.Equal("https://download.test/one-time", metadata.DownloadUri.AbsoluteUri);
         http.ShouldHaveCalled("https://pan.baidu.com/rest/2.0/xpan/multimedia*")
             .WithQueryParam("method", "filemetas")
@@ -196,7 +213,8 @@ public sealed class G7DownloadTests
         using var directory = new TemporaryDirectory();
         var coordinator = new CaptureCoordinator();
         var service = new DownloadSubmissionService(new AuthenticatedSession(), coordinator, new FixedClock());
-        var remote = new RemoteItem(42, new RemotePath("/apps/test/file.bin"), "file.bin", 9, false, FixedClock.Value, "abc");
+        var remote = new RemoteItem(42, new RemotePath("/apps/test/file.bin"), "file.bin", 9, false,
+            FixedClock.Value, "0123456789abcdef0123456789abcdef");
         var target = Path.Combine(directory.Path, "save.bin");
 
         var id = await service.SubmitAsync(remote, target, CancellationToken.None);
@@ -205,7 +223,21 @@ public sealed class G7DownloadTests
         Assert.Equal(id, task.Id);
         Assert.Equal(42, task.RemoteFileSystemId);
         Assert.Equal(Path.GetFullPath(target), task.Target);
-        Assert.Equal("abc", task.ExpectedMd5);
+        Assert.Equal("0123456789abcdef0123456789abcdef", task.ExpectedMd5);
+    }
+
+    [Fact]
+    public async Task 下载提交不会持久化格式无效的Md5()
+    {
+        using var directory = new TemporaryDirectory();
+        var coordinator = new CaptureCoordinator();
+        var service = new DownloadSubmissionService(new AuthenticatedSession(), coordinator, new FixedClock());
+        var remote = new RemoteItem(42, new RemotePath("/apps/test/file.bin"), "file.bin", 9, false,
+            FixedClock.Value, "b3ca495e4mb94a152b58cd69c4c5857b");
+
+        await service.SubmitAsync(remote, Path.Combine(directory.Path, "save.bin"), CancellationToken.None);
+
+        Assert.Null(Assert.Single(coordinator.Snapshot).ExpectedMd5);
     }
 
     [Fact]

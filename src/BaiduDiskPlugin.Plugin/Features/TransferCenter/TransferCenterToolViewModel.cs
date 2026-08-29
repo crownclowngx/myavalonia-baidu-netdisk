@@ -22,13 +22,20 @@ public sealed class TransferTaskRowViewModel
     private readonly IBaiduTransferCoordinator _coordinator;
     private readonly ILocalDirectoryLauncher _directoryLauncher;
     private readonly ErrorPresentation _errorPresentation;
+    private readonly Action? _retrySubmitted;
 
-    public TransferTaskRowViewModel(TransferTaskRecord task, IBaiduTransferCoordinator coordinator, ILocalDirectoryLauncher directoryLauncher, IErrorPresentationService errorPresentation)
+    public TransferTaskRowViewModel(
+        TransferTaskRecord task,
+        IBaiduTransferCoordinator coordinator,
+        ILocalDirectoryLauncher directoryLauncher,
+        IErrorPresentationService errorPresentation,
+        Action? retrySubmitted = null)
     {
         Task = task;
         _coordinator = coordinator;
         _directoryLauncher = directoryLauncher;
         _errorPresentation = errorPresentation.Present(task.ErrorCategory, task.SafeError);
+        _retrySubmitted = retrySubmitted;
         CancelCommand = new AsyncRelayCommand(CancelAsync, () => CanCancel);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => CanRetry);
         OpenDirectoryCommand = new AsyncRelayCommand(OpenDirectoryAsync, () => CanOpenDirectory);
@@ -59,7 +66,11 @@ public sealed class TransferTaskRowViewModel
     public IAsyncRelayCommand OpenDirectoryCommand { get; }
 
     private Task CancelAsync() => _coordinator.CancelAsync(Task.Id, CancellationToken.None);
-    private Task RetryAsync() => _coordinator.RetryAsync(Task.Id, CancellationToken.None);
+    private async Task RetryAsync()
+    {
+        await _coordinator.RetryAsync(Task.Id, CancellationToken.None);
+        _retrySubmitted?.Invoke();
+    }
     private Task OpenDirectoryAsync() => _directoryLauncher.OpenContainingDirectoryAsync(Task.Target, CancellationToken.None);
 }
 
@@ -127,7 +138,17 @@ public sealed partial class TransferCenterToolViewModel : ObservableObject, IDis
 
     private void RebuildProjection()
     {
-        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(task, _coordinator, _directoryLauncher, _errorPresentation)).ToArray();
+        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(
+            task,
+            _coordinator,
+            _directoryLauncher,
+            _errorPresentation,
+            () => _dispatcher.Post(() =>
+            {
+                // 重试后任务立即从“失败”进入“活动”。同步切换筛选，避免任务从当前列表消失后
+                // 被误认为按钮卡死；下载仍由 Coordinator 后台 worker 执行。
+                if (!_disposed) Filter = TransferTaskFilter.Active;
+            }))).ToArray();
         _items.Clear();
         foreach (var item in filtered) _items.Add(item);
         OnPropertyChanged(nameof(IsEmpty));

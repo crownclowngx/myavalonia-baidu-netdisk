@@ -62,8 +62,8 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
             if (transferred != metadata.Size)
                 throw new BaiduApiException(BaiduErrorCategory.Integrity, "下载文件长度校验失败。");
             var actualMd5 = Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant();
-            var expectedMd5 = metadata.Md5 ?? task.ExpectedMd5;
-            if (!string.IsNullOrWhiteSpace(expectedMd5) && !string.Equals(actualMd5, expectedMd5, StringComparison.OrdinalIgnoreCase))
+            var expectedMd5 = Md5Digest.Normalize(metadata.Md5) ?? Md5Digest.Normalize(task.ExpectedMd5);
+            if (expectedMd5 is not null && !string.Equals(actualMd5, expectedMd5, StringComparison.Ordinal))
                 throw new BaiduApiException(BaiduErrorCategory.Integrity, "下载文件 MD5 校验失败。");
 
             await destination.DisposeAsync().ConfigureAwait(false);
@@ -87,8 +87,10 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
     {
         if (metadata.FileSystemId != task.RemoteFileSystemId || metadata.Size != task.TotalBytes)
             throw new BaiduApiException(BaiduErrorCategory.Integrity, "远端文件事实已变化，请重新提交下载。");
-        if (!string.IsNullOrWhiteSpace(task.ExpectedMd5) && !string.IsNullOrWhiteSpace(metadata.Md5)
-            && !string.Equals(task.ExpectedMd5, metadata.Md5, StringComparison.OrdinalIgnoreCase))
+        var submittedMd5 = Md5Digest.Normalize(task.ExpectedMd5);
+        var currentMd5 = Md5Digest.Normalize(metadata.Md5);
+        if (submittedMd5 is not null && currentMd5 is not null
+            && !string.Equals(submittedMd5, currentMd5, StringComparison.Ordinal))
             throw new BaiduApiException(BaiduErrorCategory.Integrity, "远端文件 MD5 已变化，请重新提交下载。");
     }
 
