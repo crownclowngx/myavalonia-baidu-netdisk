@@ -1,6 +1,6 @@
 # BaiduDiskPlugin 百度网盘开放 API 基础能力实施计划
 
-> 计划状态：实施中；G0–G8 为开发期能力，始终 `publishable=false`
+> 计划状态：G0–G8 开发期实施完成；始终 `publishable=false`
 > 基线日期：2026-08-29
 > 插件源码基线：`e1cd514`（仅包含模板示例能力）
 > 当前交付基线：.NET 10、Plugin SDK/UI `3.3.0`、manifest schema 2、Windows x64
@@ -19,7 +19,7 @@
 | G5 | 已完成 | `docs/plan-history/baidu-netdisk/g5-transfer-coordinator-tool.md` |
 | G6 | 已完成 | `docs/plan-history/baidu-netdisk/g6-file-upload-loop.md` |
 | G7 | 已完成 | `docs/plan-history/baidu-netdisk/g7-file-download-loop.md` |
-| G8 | 等待实施 | 完成时追加专用记录 |
+| G8 | 已完成 | `docs/plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md` |
 | G9 | 延后 | 发布阶段另行执行 |
 
 本文定义 BaiduDiskPlugin 第一阶段登录、目录浏览、文件上传和文件下载的产品形态、边界、依赖、
@@ -1137,60 +1137,60 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 
 ### 16.1 架构与生命周期
 
-- [ ] 一个正式网盘 Document、一个传输 Tool、一个 Lifecycle；
-- [ ] Document scoped、Tool/Lifecycle/Coordinator singleton；
-- [ ] View/Document/Tool 不引用 Flurl 类型；
-- [ ] Document 关闭不取消插件级传输；
-- [ ] Tool Hide 不停止后台任务；
-- [ ] Host 关闭取消并等待所有后台操作。
+- [x] 一个正式网盘 Document、一个传输 Tool、一个 Lifecycle；
+- [x] Document scoped、Tool/Lifecycle/Coordinator singleton；
+- [x] View/Document/Tool 不引用 Flurl 类型；
+- [x] Document 关闭不取消插件级传输；
+- [x] Tool Hide 不停止后台任务；
+- [x] Host 关闭取消并等待所有后台操作。
 
 ### 16.2 OAuth 与安全
 
-- [ ] 设备码登录、超时、取消、拒绝和成功全部可区分；
-- [ ] Token 自动刷新 single-flight 且最多重放一次；
-- [ ] 登录恢复不阻塞 Host 启动；
-- [ ] 安全存储不可用时显式使用 session-only；
-- [ ] SecretKey/Token/code/dlink 不进入日志、异常和普通设置；
-- [ ] 本地退出删除持久化凭据并使远端 UI 失效。
+- [x] 设备码登录、超时、取消、拒绝和成功全部可区分；
+- [x] Token 自动刷新 single-flight 且最多重放一次；
+- [x] 登录恢复不阻塞 Host 启动；
+- [x] 安全存储不可用时显式使用 session-only；
+- [x] SecretKey/Token/code/dlink 不进入日志、异常和普通设置；
+- [x] 本地退出删除持久化凭据并使远端 UI 失效。
 
 ### 16.3 文件浏览
 
-- [ ] 根目录、子目录、上级、面包屑、刷新、排序和分页正确；
-- [ ] 中文、空格和特殊字符正确编码；
-- [ ] 多 Document 状态隔离；
-- [ ] 迟到响应不覆盖新目录；
-- [ ] 未登录、空目录、网络失败和权限失败有稳定 UI。
+- [x] 根目录、子目录、上级、面包屑、刷新、排序和分页正确；
+- [x] 中文、空格和特殊字符正确编码；
+- [x] 多 Document 状态隔离；
+- [x] 迟到响应不覆盖新目录；
+- [x] 未登录、空目录、网络失败和权限失败有稳定 UI。
 
 ### 16.4 上传
 
-- [ ] precreate→slice→create 请求符合协议；
-- [ ] 秒传和缺失分片处理正确；
-- [ ] 大文件内存有界，multipart 非 chunked；
-- [ ] 本地文件变化、空间不足、冲突、取消和失败可诊断；
-- [ ] create 未知结果有 reconcile，不盲重试；
-- [ ] 成功后当前目录精准刷新。
+- [x] precreate→slice→create 请求符合协议；
+- [x] 秒传和缺失分片处理正确；
+- [x] 大文件内存有界，multipart 非 chunked；
+- [x] 本地文件变化、空间不足、冲突、取消和失败可诊断；
+- [x] create 未知结果有 reconcile，不盲重试；
+- [x] 成功后当前目录精准刷新。
 
 ### 16.5 下载
 
-- [ ] 每次执行重新获取 dlink；
-- [ ] 使用规定 User-Agent 和流式响应；
-- [ ] `.part`、长度/MD5 校验和原子发布正确；
-- [ ] 默认不覆盖本地文件；
-- [ ] 取消、失败和校验错误不产生伪成功最终文件；
-- [ ] dlink 不持久化、不记录。
+- [x] 每次执行重新获取 dlink；
+- [x] 使用规定 User-Agent 和流式响应；
+- [x] `.part`、长度/MD5 校验和原子发布正确；
+- [x] 默认不覆盖本地文件；
+- [x] 取消、失败和校验错误不产生伪成功最终文件；
+- [x] dlink 不持久化、不记录。
 
 ### 16.6 任务与恢复
 
-- [ ] 状态转换唯一、版本化且可测试；
-- [ ] 原子 JSON 不产生半写文件；
-- [ ] 崩溃后 Running 恢复为 Interrupted；
-- [ ] 高频进度节流；
-- [ ] 历史有界；
-- [ ] 旧账号任务不能在新账号下执行。
+- [x] 状态转换唯一、版本化且可测试；
+- [x] 原子 JSON 不产生半写文件；
+- [x] 崩溃后 Running 恢复为 Interrupted；
+- [x] 高频进度节流；
+- [x] 历史有界；
+- [x] 旧账号任务不能在新账号下执行。
 
 ### 16.7 依赖与发布
 
-- [ ] Flurl.Http `[4.0.2]` 与锁文件一致；
+- [x] Flurl.Http `[4.0.2]` 与锁文件一致；
 - [ ] ZIP 包含 Flurl.dll 和 Flurl.Http.dll；
 - [ ] ZIP 不重复打包 Host 共享程序集；
 - [ ] Standalone 不进入正式 ZIP；
@@ -1217,21 +1217,21 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 
 全部满足后才能把“百度网盘基础能力”标记为完成：
 
-1. [ ] G0 协议事实已按实施日期重新核对；
-2. [ ] 登录、刷新、退出和凭据安全闭环完成；
-3. [ ] 文件浏览 Document 完成且多实例隔离；
-4. [ ] 传输 Tool 为 singleton，隐藏不影响任务；
+1. [x] G0 协议事实已按实施日期重新核对；
+2. [x] 登录、刷新、退出和凭据安全闭环完成；
+3. [x] 文件浏览 Document 完成且多实例隔离；
+4. [x] 传输 Tool 为 singleton，隐藏不影响任务；
 5. [ ] 文件上传和下载均通过真实 HTTP 链路；
-6. [ ] 传输取消、重试、故障和崩溃恢复符合状态机；
+6. [x] 传输取消、重试、故障和崩溃恢复符合状态机；
 7. [ ] Flurl 只存在于 Infrastructure，并作为插件私有依赖正确打包；
-8. [ ] 无 Token、Secret、code、dlink 或个人路径泄露；
-9. [ ] 默认自动测试完全离线；
+8. [x] 无 Token、Secret、code、dlink 或个人路径泄露；
+9. [x] 默认自动测试完全离线；
 10. [ ] 真实账号闭环在独立测试目录通过且 Hash 一致；
 11. [ ] 正式 ZIP 在真实 Host 的 Document/Tool/Lifecycle/ALC 链通过；
-12. [ ] Standalone 只作为预览，不冒充 Host 验收；
-13. [ ] Plugin SDK、manifest、Document envelope 和 layout 没有被扩张；
-14. [ ] 每个 G 都有实际 plan-history、测试命令、制品和回滚记录；
-15. [ ] Windows x64、Linux、公开分发和 publishable 状态均被如实声明。
+12. [x] Standalone 只作为预览，不冒充 Host 验收；
+13. [x] Plugin SDK、manifest、Document envelope 和 layout 没有被扩张；
+14. [x] G0–G8 都有实际 plan-history、测试命令、制品和回滚记录；
+15. [x] Windows x64、Linux、公开分发和 publishable 状态均被如实声明。
 
 任一项未完成时，插件只能保持开发或候选状态。不得通过保存明文 Token、把 SecretKey 打进公开 DLL、
 让 ViewModel 直接调用 Flurl、把任务绑到 Tool 可见性、跳过正式 ZIP/Host 验收或降低测试门槛来宣称完成。

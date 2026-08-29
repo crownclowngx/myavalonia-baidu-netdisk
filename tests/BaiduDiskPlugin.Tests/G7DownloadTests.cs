@@ -209,7 +209,7 @@ public sealed class G7DownloadTests
         var target = Path.Combine(directory.Path, "done.bin");
         var task = TaskFor(target, []) with { Status = TransferTaskStatus.Completed };
         var launcher = new CaptureDirectoryLauncher();
-        var row = new TransferTaskRowViewModel(task, new CaptureCoordinator(), launcher);
+        var row = new TransferTaskRowViewModel(task, new CaptureCoordinator(), launcher, new ErrorPresentationService());
 
         await row.OpenDirectoryCommand.ExecuteAsync(null);
 

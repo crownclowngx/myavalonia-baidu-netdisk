@@ -16,7 +16,7 @@
             <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
             <TextBlock Classes="drive-caption" Text="浏览应用目录并将文件传输交给后台传输中心。" />
           </StackPanel>
-          <Border Grid.Column="1" Classes="drive-panel" MinWidth="250">
+          <Border Grid.Column="1" Classes="drive-panel" MinWidth="180" AutomationProperties.Name="账号与网盘容量">
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
               <TextBlock Grid.Row="0" Text="{Binding AccountDisplayName}" FontWeight="SemiBold" />
               <Button Grid.Row="0" Grid.Column="1" Classes="drive-button" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding !IsAuthenticated}" />
@@ -61,7 +61,7 @@
             <TextBlock Grid.Column="3" FontWeight="SemiBold" Text="类型" />
           </Grid>
           <Grid Grid.Row="1">
-            <ListBox Classes="drive-list" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}">
+            <ListBox Classes="drive-list" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}" AutomationProperties.Name="百度网盘文件列表">
               <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:RemoteItemRowViewModel">

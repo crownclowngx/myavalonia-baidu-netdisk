@@ -21,12 +21,14 @@ public sealed class TransferTaskRowViewModel
 {
     private readonly IBaiduTransferCoordinator _coordinator;
     private readonly ILocalDirectoryLauncher _directoryLauncher;
+    private readonly ErrorPresentation _errorPresentation;
 
-    public TransferTaskRowViewModel(TransferTaskRecord task, IBaiduTransferCoordinator coordinator, ILocalDirectoryLauncher directoryLauncher)
+    public TransferTaskRowViewModel(TransferTaskRecord task, IBaiduTransferCoordinator coordinator, ILocalDirectoryLauncher directoryLauncher, IErrorPresentationService errorPresentation)
     {
         Task = task;
         _coordinator = coordinator;
         _directoryLauncher = directoryLauncher;
+        _errorPresentation = errorPresentation.Present(task.ErrorCategory, task.SafeError);
         CancelCommand = new AsyncRelayCommand(CancelAsync, () => CanCancel);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => CanRetry);
         OpenDirectoryCommand = new AsyncRelayCommand(OpenDirectoryAsync, () => CanOpenDirectory);
@@ -45,11 +47,12 @@ public sealed class TransferTaskRowViewModel
         TransferTaskStatus.Failed => "失败",
         _ => "已中断"
     };
-    public string DetailText => Task.SafeError ?? $"{ByteSize.Format(Task.TransferredBytes)} / {ByteSize.Format(Task.TotalBytes)}";
+    public string DetailText => Task.SafeError is null ? $"{ByteSize.Format(Task.TransferredBytes)} / {ByteSize.Format(Task.TotalBytes)}" : _errorPresentation.Summary;
+    public string RecoveryText => Task.SafeError is null ? string.Empty : _errorPresentation.RecoveryAction;
     public string SpeedText => Task.BytesPerSecond <= 0 ? string.Empty : $"{ByteSize.Format((long)Task.BytesPerSecond)}/s";
     public double ProgressPercent => Task.TotalBytes <= 0 ? 0 : Math.Clamp(Task.TransferredBytes * 100d / Task.TotalBytes, 0, 100);
     public bool CanCancel => Task.Status is TransferTaskStatus.Queued or TransferTaskStatus.Running or TransferTaskStatus.WaitingForAuthentication;
-    public bool CanRetry => Task.Status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted;
+    public bool CanRetry => Task.Status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted or TransferTaskStatus.WaitingForAuthentication;
     public bool CanOpenDirectory => Task.Direction == TransferDirection.Download && Task.Status == TransferTaskStatus.Completed;
     public IAsyncRelayCommand CancelCommand { get; }
     public IAsyncRelayCommand RetryCommand { get; }
@@ -69,15 +72,17 @@ public sealed partial class TransferCenterToolViewModel : ObservableObject, IDis
     private readonly IBaiduTransferCoordinator _coordinator;
     private readonly IUiDispatcher _dispatcher;
     private readonly ILocalDirectoryLauncher _directoryLauncher;
+    private readonly IErrorPresentationService _errorPresentation;
     private readonly ObservableCollection<TransferTaskRowViewModel> _items = [];
     private IReadOnlyList<TransferTaskRecord> _snapshot;
     private bool _disposed;
 
-    public TransferCenterToolViewModel(IBaiduTransferCoordinator coordinator, IUiDispatcher dispatcher, ILocalDirectoryLauncher directoryLauncher)
+    public TransferCenterToolViewModel(IBaiduTransferCoordinator coordinator, IUiDispatcher dispatcher, ILocalDirectoryLauncher directoryLauncher, IErrorPresentationService errorPresentation)
     {
         _coordinator = coordinator;
         _dispatcher = dispatcher;
         _directoryLauncher = directoryLauncher;
+        _errorPresentation = errorPresentation;
         _snapshot = coordinator.Snapshot;
         Items = new ReadOnlyObservableCollection<TransferTaskRowViewModel>(_items);
         ShowActiveCommand = new RelayCommand(() => Filter = TransferTaskFilter.Active);
@@ -122,7 +127,7 @@ public sealed partial class TransferCenterToolViewModel : ObservableObject, IDis
 
     private void RebuildProjection()
     {
-        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(task, _coordinator, _directoryLauncher)).ToArray();
+        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(task, _coordinator, _directoryLauncher, _errorPresentation)).ToArray();
         _items.Clear();
         foreach (var item in filtered) _items.Add(item);
         OnPropertyChanged(nameof(IsEmpty));

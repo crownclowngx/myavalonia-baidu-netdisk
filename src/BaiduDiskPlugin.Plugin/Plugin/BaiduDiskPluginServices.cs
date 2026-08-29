@@ -20,6 +20,7 @@ public static class BaiduDiskPluginServices
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IClock, SystemClock>();
+        services.AddSingleton<IErrorPresentationService, ErrorPresentationService>();
         services.AddSingleton<IDelay, SystemDelay>();
         services.AddSingleton<IRandomSource, SystemRandomSource>();
         services.AddSingleton(BaiduHttpEndpoints.Production);

@@ -8,6 +8,7 @@ using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Features.DriveBrowser;
 using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Application.Transfers;
+using BaiduDiskPlugin.Domain.Errors;
 using MyAvaloniaManagement.PluginSdk;
 using Xunit;
 
@@ -106,6 +107,41 @@ public sealed class G4DriveBrowserTests
         while (api.CallCount < 2) await Task.Delay(10, timeout.Token);
 
         Assert.Equal(2, api.CallCount);
+    }
+
+    [Fact]
+    public async Task 浏览命令覆盖目录分页排序空态与错误态()
+    {
+        var api = new ScenarioFileApi();
+        using var document = CreateDocument(new FakeSession(true), api);
+        await document.NavigateAsync(RemotePath.Root);
+        Assert.Equal(DriveBrowserState.Ready, document.State);
+        Assert.True(document.HasNextPage);
+
+        document.CycleSortCommand.Execute(null);
+        Assert.Equal(RemoteSortField.Time, document.SortField);
+        document.CycleSortCommand.Execute(null);
+        Assert.Equal(RemoteSortField.Size, document.SortField);
+        document.CycleSortCommand.Execute(null);
+        Assert.Equal(RemoteSortField.Name, document.SortField);
+        document.ToggleSortDirectionCommand.Execute(null);
+        Assert.True(document.SortDescending);
+
+        document.SelectedItem = document.Items.Single(item => item.Model.IsDirectory);
+        await document.OpenSelectedCommand.ExecuteAsync(null);
+        Assert.Equal("/folder", document.CurrentPath.Value);
+        await document.GoUpCommand.ExecuteAsync(null);
+        Assert.Equal("/", document.CurrentPath.Value);
+        await document.NextPageCommand.ExecuteAsync(null);
+        Assert.True(document.Start > 0);
+        await document.PreviousPageCommand.ExecuteAsync(null);
+        Assert.Equal(0, document.Start);
+
+        await document.NavigateAsync(new RemotePath("/empty"));
+        Assert.True(document.IsEmpty);
+        await document.NavigateAsync(new RemotePath("/failure"));
+        Assert.True(document.IsFaulted);
+        Assert.Contains("安全错误", document.StatusMessage, StringComparison.Ordinal);
     }
 
     private static readonly object AvaloniaGate = new();
@@ -242,6 +278,18 @@ public sealed class G4DriveBrowserTests
         {
             Interlocked.Increment(ref CallCount);
             return Task.FromResult(Page(path.Value, "item.bin"));
+        }
+    }
+
+    private sealed class ScenarioFileApi : IBaiduRemoteFileApi
+    {
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            if (path.Value == "/failure") throw new BaiduApiException(BaiduErrorCategory.TransientNetwork, "安全错误");
+            if (path.Value == "/empty") return Task.FromResult(new RemotePage([], start, limit, false));
+            if (path.Value == "/folder") return Task.FromResult(new RemotePage([Item("/folder/inside.bin", "inside.bin")], start, limit, false));
+            var directory = new RemoteItem(100, new RemotePath("/folder"), "folder", 0, true, DateTimeOffset.UtcNow, null);
+            return Task.FromResult(new RemotePage([directory, Item("/file.bin", "file.bin")], start, limit, start == 0));
         }
     }
 }

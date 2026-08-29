@@ -1,9 +1,12 @@
 using Avalonia;
 using Avalonia.Headless;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Transfers;
+using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Domain.Transfers;
 using BaiduDiskPlugin.Features.TransferCenter;
+using BaiduDiskPlugin.Features.Login;
 using Xunit;
 
 namespace BaiduDiskPlugin.Tests;
@@ -104,7 +107,7 @@ public sealed class G5TransferCoordinatorTests
     {
         EnsureAvalonia();
         var coordinator = new RecordingCoordinator([TaskRecord(TransferDirection.Upload)]);
-        var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher());
+        var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher(), new ErrorPresentationService());
         Assert.Single(tool.Items);
 
         tool.Dispose();
@@ -113,10 +116,11 @@ public sealed class G5TransferCoordinatorTests
         Assert.Single(tool.Items);
         Assert.Equal(0, coordinator.StopCount);
         Assert.NotNull(new TransferCenterToolView());
+        Assert.NotNull(new LoginWindow());
     }
 
     private static BaiduTransferCoordinator CreateCoordinator(MemoryStore store, params ITransferTaskExecutor[] executors) =>
-        new(store, executors, new FixedClock());
+        new(store, executors, new FixedClock(), new CoordinatorAccountSession());
 
     private static TransferTaskRecord TaskRecord(TransferDirection direction, TransferTaskStatus status = TransferTaskStatus.Queued)
     {
@@ -139,6 +143,19 @@ public sealed class G5TransferCoordinatorTests
     {
         public static readonly DateTimeOffset Value = new(2026, 8, 29, 0, 0, 0, TimeSpan.Zero);
         public DateTimeOffset UtcNow => Value;
+    }
+
+    private sealed class CoordinatorAccountSession : IBaiduAccountSession
+    {
+        public AccountSessionSnapshot Snapshot { get; } = new(AccountSessionState.Authenticated,
+            new BaiduApplicationSettings("app", "/apps/test", true), new AccountSnapshot("account", "测试", 0, 100, 0, 7), null);
+        public event EventHandler<AccountSessionSnapshot>? Changed { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task TryRestoreAccountAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConfigureAsync(BaiduApplicationSettings settings, string secretKey, CredentialPersistenceMode mode, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task AcceptTokensAsync(TokenSet tokens, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<T> ExecuteAsync<T>(Func<string, CancellationToken, Task<T>> operation, bool replayAllowed, CancellationToken cancellationToken) => operation("token", cancellationToken);
+        public Task SignOutAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class MemoryStore(IReadOnlyList<TransferTaskRecord>? initial = null) : ITransferTaskStore

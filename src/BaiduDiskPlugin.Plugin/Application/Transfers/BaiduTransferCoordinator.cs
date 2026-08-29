@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Domain.Transfers;
 using BaiduDiskPlugin.Domain.Errors;
+using BaiduDiskPlugin.Application.Authentication;
 
 namespace BaiduDiskPlugin.Application.Transfers;
 
@@ -9,7 +10,8 @@ namespace BaiduDiskPlugin.Application.Transfers;
 internal sealed class BaiduTransferCoordinator(
     ITransferTaskStore store,
     IEnumerable<ITransferTaskExecutor> executors,
-    IClock clock) : IBaiduTransferCoordinator
+    IClock clock,
+    IBaiduAccountSession accountSession) : IBaiduTransferCoordinator
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _persistGate = new(1, 1);
@@ -53,6 +55,7 @@ internal sealed class BaiduTransferCoordinator(
 
         await PersistAsync(cancellationToken).ConfigureAwait(false);
         _runtimeCancellation = new CancellationTokenSource();
+        accountSession.Changed += OnAccountChanged;
         _workers =
         [
             WorkerAsync(TransferDirection.Upload, _uploads.Reader, _runtimeCancellation.Token),
@@ -65,6 +68,7 @@ internal sealed class BaiduTransferCoordinator(
     {
         var runtime = _runtimeCancellation;
         if (runtime is null) return;
+        accountSession.Changed -= OnAccountChanged;
         runtime.Cancel();
         CancellationTokenSource[] active;
         lock (_gate) active = _active.Values.ToArray();
@@ -122,9 +126,13 @@ internal sealed class BaiduTransferCoordinator(
         lock (_gate)
         {
             var task = GetTaskLocked(taskId);
+            var account = accountSession.Snapshot.Account ?? throw new InvalidOperationException("请先登录后再重试任务。");
+            if (!string.Equals(account.AccountId, task.AccountId, StringComparison.Ordinal))
+                throw new InvalidOperationException("当前账号与任务所属账号不同，请重新提交任务。");
             TransferTaskStateMachine.Ensure(task.Status, TransferTaskStatus.Queued);
             queued = task with
             {
+                AccountGeneration = account.Generation,
                 Status = TransferTaskStatus.Queued,
                 TransferredBytes = 0,
                 BytesPerSecond = 0,
@@ -196,12 +204,19 @@ internal sealed class BaiduTransferCoordinator(
                 }
                 catch (OperationCanceledException) when (executionCancellation.IsCancellationRequested)
                 {
-                    SetTerminal(taskId, TransferTaskStatus.Interrupted, null, "任务已取消或插件正在关闭。");
+                    bool accountTransitionAlreadyApplied;
+                    lock (_gate)
+                    {
+                        var current = GetTaskLocked(taskId);
+                        accountTransitionAlreadyApplied = current.Status is TransferTaskStatus.WaitingForAuthentication or TransferTaskStatus.Interrupted;
+                    }
+                    if (!accountTransitionAlreadyApplied)
+                        SetTerminal(taskId, TransferTaskStatus.Interrupted, null, "任务已取消或插件正在关闭。");
                 }
                 catch (Exception exception)
                 {
-                    var category = exception is BaiduApiException api ? api.Category : BaiduErrorCategory.Unknown;
-                    SetTerminal(taskId, TransferTaskStatus.Failed, category, exception is BaiduApiException ? exception.Message : "传输执行失败。");
+                    var error = ExceptionErrorClassifier.Classify(exception);
+                    SetTerminal(taskId, TransferTaskStatus.Failed, error.Category, error.SafeMessage);
                 }
                 finally
                 {
@@ -270,6 +285,88 @@ internal sealed class BaiduTransferCoordinator(
         catch (Exception)
         {
             // 周期快照是可丢失的进度采样；下一次状态转换会同步落盘并把错误反馈给 Lifecycle/worker。
+        }
+    }
+
+    private void OnAccountChanged(object? sender, AccountSessionSnapshot snapshot)
+    {
+        CancellationTokenSource[] cancellations;
+        var changed = false;
+        lock (_gate)
+        {
+            var activeToCancel = new List<CancellationTokenSource>();
+            foreach (var (id, task) in _tasks.ToArray())
+            {
+                if (task.Status is not (TransferTaskStatus.Queued or TransferTaskStatus.Running or TransferTaskStatus.WaitingForAuthentication))
+                    continue;
+
+                if (snapshot.Account is null)
+                {
+                    if (task.Status != TransferTaskStatus.WaitingForAuthentication)
+                    {
+                        TransferTaskStateMachine.Ensure(task.Status, TransferTaskStatus.WaitingForAuthentication);
+                        _tasks[id] = task with
+                        {
+                            Status = TransferTaskStatus.WaitingForAuthentication,
+                            BytesPerSecond = 0,
+                            SafeError = "账号已退出，登录同一账号后可显式重试。",
+                            UpdatedAt = clock.UtcNow
+                        };
+                        changed = true;
+                    }
+                    if (_active.TryGetValue(id, out var active)) activeToCancel.Add(active);
+                    continue;
+                }
+
+                var sameAccount = string.Equals(snapshot.Account.AccountId, task.AccountId, StringComparison.Ordinal);
+                if (sameAccount && task.Status == TransferTaskStatus.WaitingForAuthentication) continue;
+                if (sameAccount && task.AccountGeneration == snapshot.Account.Generation) continue;
+
+                if (sameAccount)
+                {
+                    TransferTaskStateMachine.Ensure(task.Status, TransferTaskStatus.WaitingForAuthentication);
+                    _tasks[id] = task with
+                    {
+                        Status = TransferTaskStatus.WaitingForAuthentication,
+                        BytesPerSecond = 0,
+                        SafeError = "账号会话已更新，请显式重试任务。",
+                        UpdatedAt = clock.UtcNow
+                    };
+                }
+                else
+                {
+                    var current = task.Status;
+                    if (current == TransferTaskStatus.Queued)
+                    {
+                        TransferTaskStateMachine.Ensure(current, TransferTaskStatus.WaitingForAuthentication);
+                        current = TransferTaskStatus.WaitingForAuthentication;
+                    }
+                    TransferTaskStateMachine.Ensure(current, TransferTaskStatus.Interrupted);
+                    _tasks[id] = task with
+                    {
+                        Status = TransferTaskStatus.Interrupted,
+                        BytesPerSecond = 0,
+                        SafeError = "已登录其他账号，旧任务必须重新提交。",
+                        UpdatedAt = clock.UtcNow
+                    };
+                }
+                changed = true;
+                if (_active.TryGetValue(id, out var running)) activeToCancel.Add(running);
+            }
+            cancellations = activeToCancel.Distinct().ToArray();
+        }
+        foreach (var cancellation in cancellations) cancellation.Cancel();
+        if (!changed) return;
+        Publish();
+        _ = TryPersistAccountTransitionAsync();
+    }
+
+    private async Task TryPersistAccountTransitionAsync()
+    {
+        try { await PersistAsync(CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception)
+        {
+            // 账号事件本身不能 await；内存状态先失败关闭，下一次状态转换或 Shutdown 会再次同步落盘。
         }
     }
 

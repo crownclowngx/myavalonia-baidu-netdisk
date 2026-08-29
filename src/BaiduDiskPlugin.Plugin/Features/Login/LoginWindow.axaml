@@ -4,9 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:BaiduDiskPlugin.Features.Login"
     x:DataType="vm:LoginWindowViewModel"
-    Width="500"
+    Width="480"
     Height="620"
-    MinWidth="460"
+    MinWidth="320"
     MinHeight="560"
     CanResize="True"
     WindowStartupLocation="CenterOwner"
@@ -40,10 +40,10 @@
       </Border>
 
       <TextBlock AutomationProperties.Name="登录状态" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-      <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+      <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" AutomationProperties.Name="正在等待百度授权" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Content="取消" Command="{Binding CancelCommand}" />
-        <Button Content="开始授权" Command="{Binding StartLoginCommand}" IsEnabled="{Binding !IsBusy}" />
+        <Button Content="取消" Command="{Binding CancelCommand}" AutomationProperties.Name="取消登录" />
+        <Button Content="开始授权" Command="{Binding StartLoginCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="开始百度设备码授权" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

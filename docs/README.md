@@ -36,11 +36,11 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 
 ## 接下来阅读
 
-1. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
-2. [临时部署、正式发布与验收](deployment-and-release.md)
-3. [Workflow Action Provider 与 Consumer 接入](workflow-actions.md)
-4. [Workbench Command 开发说明](workbench-commands.md)
-5. [百度网盘开放 API 基础能力实施计划](design/baidu-open-api-basic-capabilities-plan.md)
+1. [百度网盘开放 API 基础能力实施计划](design/baidu-open-api-basic-capabilities-plan.md)
+2. [离线测试与开发门禁](testing.md)
+3. [SOLID 与设计模式说明](solid-and-design-patterns.md)
+4. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
+5. [G8 开发期封板记录](plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md)
 
 ## 开发前记住
 
@@ -49,6 +49,5 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 - 插件只通过公开 Plugin SDK 接入 Host，不引用 Host 内部项目。
 - 新增插件运行时 NuGet 包时，要同时更新根目录 `Directory.Packages.props`、Plugin 项目的
   `PackageReference` 和 `ManagedPluginPrivatePackage`；完整示例见部署文档。
-- 当前交付目标是 Windows x64；插件替换后必须完整重启 Host，不支持热更新。
-- Workflow Action Provider 与 Consumer 是两种互斥角色，选择前先阅读专项文档，不要在同一插件中同时注册。
-- Workbench Command 只提升跨工作台有价值的用户意图；模板示例默认不占用快捷键。
+- 当前 G0–G8 始终 `publishable=false`；发布、真实 Host 与 Windows 发布门禁全部留到 G9。
+- Standalone 默认离线，不得把预览运行当作发布验收。

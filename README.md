@@ -1,28 +1,21 @@
 # BaiduDiskPlugin
 
-这是由 `myavalonia-plugin` 创建的 Managed Plugin 解决方案。真实交付物是
-`src/BaiduDiskPlugin.Plugin`；`Standalone` 只负责快速预览同一份 View、ViewModel 与业务代码。
+百度网盘 Managed Plugin 的 G0–G8 开发期实现，提供设备码登录、网盘浏览、单文件上传/下载和后台传输中心。
 
-> 第一次开始开发前，请先阅读 [项目文档与快速开始](docs/README.md)。其中说明了三个子项目和
-> Standalone 窗口的职责、接入真实 Host 的边界，以及临时部署和正式 ZIP 发布流程。
+当前状态为 `publishable=false`。本阶段不生成 ZIP，不运行 AIFLOW、Windows CI/Smoke、
+ReleaseAcceptance、ALC、真实 Host 或真实账号发布验收；这些事项全部属于后续 G9。
 
-```powershell
-dotnet restore
-dotnet build
-dotnet run --project src/BaiduDiskPlugin.Standalone
-dotnet msbuild src/BaiduDiskPlugin.Plugin/BaiduDiskPlugin.Plugin.csproj -t:BuildManagedPluginPackage -p:Configuration=Release
-```
-
-要在真实 Host 中调试，请显式提供 Host 的 `Controls` 目录：
+## 开发验证
 
 ```powershell
-dotnet msbuild src/BaiduDiskPlugin.Plugin/BaiduDiskPlugin.Plugin.csproj `
-  -t:DeployManagedPlugin `
-  -p:ManagedPluginDeployRoot=C:\Path\To\Host\Controls
+dotnet restore BaiduDiskPlugin.slnx --locked-mode
+dotnet build BaiduDiskPlugin.slnx -c Debug --no-restore -warnaserror
+dotnet test BaiduDiskPlugin.slnx -c Debug --no-build --no-restore
+dotnet build BaiduDiskPlugin.slnx -c Release --no-restore -warnaserror
+dotnet test BaiduDiskPlugin.slnx -c Release --no-build --no-restore
 ```
 
-Standalone 只能验证界面和插件自身对象图；manifest、加载上下文、Document Scope、Dock、Tool 和
-生命周期必须使用真实 Host 做最终验收。
+Standalone 默认使用离线 API 和取消式窗口交互，不会访问百度或个人文件。仅开发者主动设置
+`BAIDU_NETDISK_STANDALONE_REAL_NETWORK=1` 时才保留真实 HTTP Adapter；G0–G8 门禁不使用该开关。
 
-模板包含一条不注册快捷键的最小 Document Command 示例。设计边界、Target 适配和测试清单见
-[Workbench Command 开发说明](docs/workbench-commands.md)。
+详细边界、测试和设计取舍见 [开发文档](docs/README.md)。

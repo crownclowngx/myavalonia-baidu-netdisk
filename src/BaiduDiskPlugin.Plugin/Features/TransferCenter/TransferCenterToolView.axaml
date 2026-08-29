@@ -22,20 +22,21 @@
       </StackPanel>
 
       <Grid Grid.Row="2">
-        <ListBox Classes="transfer-list" ItemsSource="{Binding Items}">
+        <ListBox Classes="transfer-list" ItemsSource="{Binding Items}" AutomationProperties.Name="传输任务列表">
           <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:TransferTaskRowViewModel">
               <Border Classes="transfer-row" AutomationProperties.Name="{Binding DisplayName}">
-                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5">
                   <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
                   <TextBlock Grid.Column="1" Classes="transfer-caption" Text="{Binding DirectionText}" />
-                  <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
+                  <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" AutomationProperties.Name="传输进度" />
                   <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
                     <TextBlock Classes="transfer-caption" Text="{Binding StatusText}" />
                     <TextBlock Classes="transfer-caption" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="transfer-caption" Text="{Binding SpeedText}" />
                   </StackPanel>
+                  <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="transfer-caption" Text="{Binding RecoveryText}" TextWrapping="Wrap" />
                   <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4">
                     <Button Classes="transfer-action" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" AutomationProperties.Name="取消传输" />
                     <Button Classes="transfer-action" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" AutomationProperties.Name="重试传输" />
