@@ -9,6 +9,10 @@
 `ResponseHeadersRead` 和 128 KiB 固定缓冲区流式复制。dlink 只存在于执行栈与 HTTP 请求中，不进入任务 Store、
 日志或异常。显式重试会从 filemetas 重新获取链接，绝不复用上一次值。
 
+2026-08-29 的真实账号回归发现，filemetas 并不保证返回 `server_filename`。下载元数据模型因此只保留
+fs_id、size、可选 MD5 和 dlink：文件显示名与保存路径已经在目录列表及任务提交阶段冻结，HTTP Adapter
+不得再把一个非下载必要的展示字段当成门禁，避免任务在打开下载流之前被错误判为失败。
+
 数据先写到目标同目录、含 Task ID 的 `.part`；写入完成后 flush-to-disk，校验长度和可用 MD5，最后用
 `File.Move(overwrite:false)` 原子发布。已有文件时依次选择 `name (1).ext`，检查与 Move 之间发生竞争也继续编号，
 绝不覆盖。失败、取消、校验错误和发布失败均在 finally 清理临时文件。
@@ -25,7 +29,7 @@ Tool 的完成下载行增加“打开目录”；它依赖窄端口，进程启
 ## 测试与开发门禁
 
 新增测试覆盖流式复制、128 KiB 读取上限、同目录 `.part`、不覆盖自动编号、取消清理、长度/MD5 校验、
-显式重试重新获取 dlink、filemetas 映射、User-Agent/Token 注入、敏感异常扫描、loopback 302 重定向、
+显式重试重新获取 dlink、filemetas 缺少 `server_filename` 的兼容映射、User-Agent/Token 注入、敏感异常扫描、loopback 302 重定向、
 下载提交事实和 Tool 打开目录。测试使用临时目录、HttpTest、loopback TCP 和 Fake API，不访问外网或真实账号。
 
 ```powershell

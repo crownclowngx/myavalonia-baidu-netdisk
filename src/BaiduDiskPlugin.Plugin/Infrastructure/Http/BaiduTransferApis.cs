@@ -120,7 +120,6 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
                 ?? throw new Application.Common.BaiduApiException(BaiduErrorCategory.NotFound, "百度服务未返回下载文件信息。");
             return new DownloadMetadata(
                 item.FileSystemId,
-                item.FileName.Required("server_filename"),
                 Math.Max(0, item.Size),
                 item.Md5,
                 new Uri(item.Dlink.Required("dlink")));
@@ -140,7 +139,6 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
     private sealed class MetadataItemDto
     {
         [JsonPropertyName("fs_id")] public long FileSystemId { get; init; }
-        [JsonPropertyName("server_filename")] public string? FileName { get; init; }
         [JsonPropertyName("size")] public long Size { get; init; }
         [JsonPropertyName("md5")] public string? Md5 { get; init; }
         [JsonPropertyName("dlink")] public string? Dlink { get; init; }

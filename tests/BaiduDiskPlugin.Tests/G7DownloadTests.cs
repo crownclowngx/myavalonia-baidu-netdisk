@@ -133,20 +133,24 @@ public sealed class G7DownloadTests
     }
 
     [Fact]
-    public async Task Filemetas映射一次性dlink且固定查询参数()
+    public async Task Filemetas不含文件名时仍映射一次性dlink且固定查询参数()
     {
         using var http = new HttpTest();
         http.RespondWithJson(new
         {
             errno = 0,
-            list = new[] { new { fs_id = 42, server_filename = "中文.bin", size = 9, md5 = "abc", dlink = "https://download.test/one-time" } }
+            // 真实服务并不保证 filemetas 返回 server_filename。名称已经在目录列表和任务提交阶段冻结，
+            // 下载适配器只应要求 fs_id、size 与 dlink 等下载链必要字段。
+            list = new[] { new { fs_id = 42, size = 9, md5 = "abc", dlink = "https://download.test/one-time" } }
         });
         var api = new BaiduDownloadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
         var metadata = await api.GetMetadataAsync("access-secret", 42, CancellationToken.None);
 
         Assert.Equal(42, metadata.FileSystemId);
-        Assert.Equal("中文.bin", metadata.FileName);
+        Assert.Equal(9, metadata.Size);
+        Assert.Equal("abc", metadata.Md5);
+        Assert.Equal("https://download.test/one-time", metadata.DownloadUri.AbsoluteUri);
         http.ShouldHaveCalled("https://pan.baidu.com/rest/2.0/xpan/multimedia*")
             .WithQueryParam("method", "filemetas")
             .WithQueryParam("fsids", "[42]")
@@ -246,7 +250,7 @@ public sealed class G7DownloadTests
         public Task<DownloadMetadata> GetMetadataAsync(string accessToken, long fileSystemId, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref MetadataCount);
-            return Task.FromResult(new DownloadMetadata(fileSystemId, "file.bin", MetadataSize, MetadataMd5,
+            return Task.FromResult(new DownloadMetadata(fileSystemId, MetadataSize, MetadataMd5,
                 new Uri($"https://download.test/download-secret-{call}")));
         }
         public Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken)
