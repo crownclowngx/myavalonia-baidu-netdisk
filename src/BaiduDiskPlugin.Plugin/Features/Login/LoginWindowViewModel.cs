@@ -24,6 +24,7 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
         _browserService = browserService;
         StartLoginCommand = new AsyncRelayCommand(StartLoginAsync, () => !IsBusy);
         OpenBrowserCommand = new AsyncRelayCommand(OpenBrowserAsync, () => VerificationUri is not null);
+        OpenDeveloperPortalCommand = new AsyncRelayCommand(OpenDeveloperPortalAsync);
         CancelCommand = new RelayCommand(Cancel);
     }
 
@@ -42,8 +43,10 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
 
     public IAsyncRelayCommand StartLoginCommand { get; }
     public IAsyncRelayCommand OpenBrowserCommand { get; }
+    public IAsyncRelayCommand OpenDeveloperPortalCommand { get; }
     public IRelayCommand CancelCommand { get; }
     public bool HasDeviceCode => !string.IsNullOrWhiteSpace(UserCode);
+    public Uri DeveloperPortalUri { get; } = new("https://yun.baidu.com/union/home");
 
     partial void OnIsBusyChanged(bool value) => StartLoginCommand.NotifyCanExecuteChanged();
 
@@ -118,6 +121,9 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
     private Task OpenBrowserAsync() => VerificationUri is null
         ? Task.CompletedTask
         : _browserService.OpenAsync(VerificationUri, CancellationToken.None);
+
+    private Task OpenDeveloperPortalAsync() =>
+        _browserService.OpenAsync(DeveloperPortalUri, CancellationToken.None);
 
     private void Cancel() => _loginCancellation?.Cancel();
 

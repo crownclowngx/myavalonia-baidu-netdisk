@@ -4,47 +4,125 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:BaiduDiskPlugin.Features.Login"
     x:DataType="vm:LoginWindowViewModel"
-    Width="480"
-    Height="620"
-    MinWidth="320"
+    Width="920"
+    Height="690"
+    MinWidth="480"
     MinHeight="560"
     CanResize="True"
     WindowStartupLocation="CenterOwner"
     Title="登录百度网盘">
+  <Window.Styles>
+    <Style Selector="Border.login-panel">
+      <Setter Property="Padding" Value="14" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="TextBlock.login-caption">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Opacity" Value="0.7" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Button.login-action">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+  </Window.Styles>
+
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="24" Spacing="14">
+    <StackPanel Margin="22" Spacing="14">
       <StackPanel Spacing="3">
-        <TextBlock FontSize="20" FontWeight="SemiBold" Text="百度网盘授权" />
-        <TextBlock Opacity="0.68" Text="应用凭据只在本机受保护存储中保存，不会写入普通设置或日志。" TextWrapping="Wrap" />
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="百度网盘开发者授权" />
+        <TextBlock Classes="login-caption"
+                   Text="这里使用开放平台应用凭据和设备码授权，不是输入百度账号密码，也不是普通扫码登录。" />
       </StackPanel>
 
-      <Border Padding="14" BorderThickness="1" CornerRadius="4">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="SemiBold" Text="开放平台应用" />
-          <TextBox AutomationProperties.Name="百度应用 AppKey" PlaceholderText="AppKey" Text="{Binding AppKey}" />
-          <TextBox AutomationProperties.Name="百度应用 SecretKey" PasswordChar="●" PlaceholderText="SecretKey" Text="{Binding SecretKey}" />
-          <TextBox AutomationProperties.Name="远端根目录" PlaceholderText="/apps/your-app" Text="{Binding RemoteRoot}" />
-          <CheckBox Content="记住应用配置" IsChecked="{Binding RememberApplication}" />
-          <CheckBox Content="仅本次会话保存敏感凭据" IsChecked="{Binding SessionOnly}" />
-        </StackPanel>
-      </Border>
+      <!-- 默认宽度下左右并排；窗口变窄时 WrapPanel 会把教程自然排列到登录表单下方。 -->
+      <WrapPanel Orientation="Horizontal">
+        <StackPanel Width="410" Margin="0,0,16,0" Spacing="12">
+          <Border Classes="login-panel">
+            <StackPanel Spacing="8">
+              <TextBlock FontWeight="SemiBold" Text="开放平台应用" />
+              <TextBlock Classes="login-caption" Text="请填写你自己创建的百度网盘开放平台应用凭据。" />
+              <TextBox AutomationProperties.Name="百度应用 AppKey" PlaceholderText="AppKey / API Key (AK)" Text="{Binding AppKey}" />
+              <TextBox AutomationProperties.Name="百度应用 SecretKey" PasswordChar="●" PlaceholderText="SecretKey (SK)" Text="{Binding SecretKey}" />
+              <TextBox AutomationProperties.Name="远端根目录" PlaceholderText="例如 /apps/你的应用目录" Text="{Binding RemoteRoot}" />
+              <TextBlock Classes="login-caption" Text="RemoteRoot 必须与开放平台授予该应用的可见目录完全一致。" />
+              <CheckBox Content="记住应用配置" IsChecked="{Binding RememberApplication}" />
+              <CheckBox Content="仅本次会话保存敏感凭据" IsChecked="{Binding SessionOnly}" />
+            </StackPanel>
+          </Border>
 
-      <Border Padding="14" BorderThickness="1" CornerRadius="4" IsVisible="{Binding HasDeviceCode}">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="SemiBold" Text="设备码授权" />
-          <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding UserCode}" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding VerificationUri}" TextWrapping="Wrap" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding RemainingText}" Opacity="0.7" HorizontalAlignment="Center" />
-          <Button Content="在浏览器中打开" Command="{Binding OpenBrowserCommand}" HorizontalAlignment="Center" />
-        </StackPanel>
-      </Border>
+          <Border Classes="login-panel" IsVisible="{Binding HasDeviceCode}">
+            <StackPanel Spacing="8">
+              <TextBlock FontWeight="SemiBold" Text="设备码授权" />
+              <TextBlock Classes="login-caption" Text="浏览器中登录百度账号，然后输入下方用户码并确认授权。" />
+              <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding UserCode}" HorizontalAlignment="Center"
+                         AutomationProperties.Name="百度授权用户码" />
+              <TextBlock Text="{Binding VerificationUri}" TextWrapping="Wrap" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding RemainingText}" Opacity="0.7" HorizontalAlignment="Center" />
+              <Button Classes="login-action" Content="在浏览器中继续授权" Command="{Binding OpenBrowserCommand}"
+                      HorizontalAlignment="Center" AutomationProperties.Name="打开百度设备码授权页面" />
+            </StackPanel>
+          </Border>
 
-      <TextBlock AutomationProperties.Name="登录状态" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-      <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" AutomationProperties.Name="正在等待百度授权" />
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Content="取消" Command="{Binding CancelCommand}" AutomationProperties.Name="取消登录" />
-        <Button Content="开始授权" Command="{Binding StartLoginCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="开始百度设备码授权" />
-      </StackPanel>
+          <TextBlock AutomationProperties.Name="登录状态" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+          <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" AutomationProperties.Name="正在等待百度授权" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="login-action" Content="取消" Command="{Binding CancelCommand}" AutomationProperties.Name="取消登录" />
+            <Button Classes="login-action" Content="开始授权" Command="{Binding StartLoginCommand}" IsEnabled="{Binding !IsBusy}"
+                    AutomationProperties.Name="开始百度设备码授权" />
+          </StackPanel>
+        </StackPanel>
+
+        <Border Width="405" Classes="login-panel" AutomationProperties.Name="百度网盘登录教程">
+          <StackPanel Spacing="12">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="17" FontWeight="SemiBold" Text="首次使用教程" />
+              <TextBlock Classes="login-caption" Text="为什么不能直接扫码或输入百度账号？" />
+            </StackPanel>
+
+            <TextBlock TextWrapping="Wrap"
+                       Text="插件通过百度网盘开放 API 访问你的应用目录。百度账号登录发生在官方浏览器页面，本插件只接收授权结果，不读取你的账号密码。" />
+
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="1  创建开放平台应用" />
+              <TextBlock Classes="login-caption"
+                         Text="打开百度网盘开放平台，使用百度账号登录；按平台当前指引完成开发者认证并创建应用，开通网盘相关能力。" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="2  取得应用凭据" />
+              <TextBlock Classes="login-caption"
+                         Text="在应用详情复制 AppKey（有些页面显示为 API Key / AK）和 SecretKey（SK）。不要把 SecretKey 发给他人。" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="3  确认 RemoteRoot" />
+              <TextBlock Classes="login-caption"
+                         Text="填写平台实际授予的应用可见根目录，通常形如 /apps/应用目录名；不要直接照抄示例。" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="4  开始设备码授权" />
+              <TextBlock Classes="login-caption"
+                         Text="点击“开始授权”，再打开官方授权页。浏览器若要求登录，请在那里登录百度账号，输入用户码并确认。" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="5  返回插件" />
+              <TextBlock Classes="login-caption"
+                         Text="授权成功后窗口会自动更新账号和容量。二维码不可用也没关系，用户码和授权链接始终可以完成流程。" />
+            </StackPanel>
+
+            <Button Classes="login-action" Content="打开百度网盘开放平台" Command="{Binding OpenDeveloperPortalCommand}"
+                    HorizontalAlignment="Left" AutomationProperties.Name="打开百度网盘开放平台官网" />
+
+            <Border Padding="10" BorderThickness="1" CornerRadius="3"
+                    BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+              <TextBlock Classes="login-caption"
+                         Text="安全提示：仅在自己的电脑使用“记住应用配置”。公共电脑请选择“仅本次会话”，并妥善保管 SecretKey。" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </WrapPanel>
     </StackPanel>
   </ScrollViewer>
 </Window>

@@ -175,6 +175,9 @@ public sealed class G8CoverageClosureTests
         Assert.Equal(string.Empty, viewModel.SecretKey);
         await viewModel.OpenBrowserCommand.ExecuteAsync(null);
         Assert.Equal(new Uri("https://example.test/verify"), browser.Opened);
+        await viewModel.OpenDeveloperPortalCommand.ExecuteAsync(null);
+        Assert.Equal(viewModel.DeveloperPortalUri, browser.Opened);
+        Assert.Equal("yun.baidu.com", browser.Opened!.Host);
     }
 
     [Fact]

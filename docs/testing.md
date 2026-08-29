@@ -17,5 +17,5 @@ dotnet test tests/BaiduDiskPlugin.Tests/BaiduDiskPlugin.Tests.csproj -c Debug --
   /p:CollectCoverage=true /p:Threshold=65 /p:ThresholdType=branch /p:ThresholdStat=total
 ```
 
-当前结果：123 个离线测试，Plugin 行覆盖率 83.48%，分支覆盖率 65.36%。关键安全、状态转换、
+当前结果：123 个离线测试，Plugin 行覆盖率 83.90%，分支覆盖率 65.36%。关键安全、状态转换、
 认证重放、原子 JSON、上传 create 不确定边界和下载原子发布均有逐项测试。

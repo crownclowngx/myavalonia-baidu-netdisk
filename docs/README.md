@@ -37,10 +37,11 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 ## 接下来阅读
 
 1. [百度网盘开放 API 基础能力实施计划](design/baidu-open-api-basic-capabilities-plan.md)
-2. [离线测试与开发门禁](testing.md)
-3. [SOLID 与设计模式说明](solid-and-design-patterns.md)
-4. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
-5. [G8 开发期封板记录](plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md)
+2. [百度网盘登录教程](login-tutorial.md)
+3. [离线测试与开发门禁](testing.md)
+4. [SOLID 与设计模式说明](solid-and-design-patterns.md)
+5. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
+6. [G8 开发期封板记录](plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md)
 
 ## 开发前记住
 
