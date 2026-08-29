@@ -164,6 +164,8 @@ public sealed class G8CoverageClosureTests
         {
             AppKey = " app ", SecretKey = "secret", RemoteRoot = "relative"
         };
+        var successNotifications = 0;
+        viewModel.AuthorizationSucceeded += (_, _) => successNotifications++;
         await viewModel.StartLoginCommand.ExecuteAsync(null);
         Assert.Contains("必须以", viewModel.StatusMessage, StringComparison.Ordinal);
 
@@ -171,6 +173,7 @@ public sealed class G8CoverageClosureTests
         viewModel.SecretKey = "secret";
         await viewModel.StartLoginCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsAuthorized);
+        Assert.Equal(1, successNotifications);
         Assert.True(viewModel.HasDeviceCode);
         Assert.Equal(string.Empty, viewModel.SecretKey);
         await viewModel.OpenBrowserCommand.ExecuteAsync(null);

@@ -144,6 +144,32 @@ public sealed class G4DriveBrowserTests
         Assert.Contains("安全错误", document.StatusMessage, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task 后台完成的目录加载只通过UiDispatcher更新绑定状态()
+    {
+        var api = new ControlledFileApi();
+        var dispatcher = new QueuedDispatcher();
+        using var document = CreateDocument(new FakeSession(true), api, dispatcher: dispatcher);
+
+        // 模拟登录弹窗结束后延续在线程池的历史故障路径。网络调用可以在后台发生，但 Loading、
+        // 集合投影和命令通知在 Dispatcher 排队前都不允许直接修改。
+        var loading = Task.Run(() => document.NavigateAsync(new RemotePath("/after-login")));
+        var call = await api.TakeCallAsync();
+
+        Assert.Equal(DriveBrowserState.Idle, document.State);
+        Assert.True(dispatcher.PendingCount > 0);
+        dispatcher.Drain();
+        Assert.Equal(DriveBrowserState.Loading, document.State);
+
+        call.Complete(Page("/after-login", "item.bin"));
+        await loading;
+        Assert.Equal(DriveBrowserState.Loading, document.State);
+        dispatcher.Drain();
+
+        Assert.Equal(DriveBrowserState.Ready, document.State);
+        Assert.Equal("item.bin", Assert.Single(document.Items).Name);
+    }
+
     private static readonly object AvaloniaGate = new();
     private static bool _avaloniaInitialized;
 
@@ -160,8 +186,12 @@ public sealed class G4DriveBrowserTests
         }
     }
 
-    private static BaiduDriveDocument CreateDocument(FakeSession session, IBaiduRemoteFileApi api, IRemoteDirectoryChangePublisher? changes = null) =>
-        new(session, api, new FakeLoginDialog(), new ImmediateDispatcher(), new FakeLifetime(),
+    private static BaiduDriveDocument CreateDocument(
+        FakeSession session,
+        IBaiduRemoteFileApi api,
+        IRemoteDirectoryChangePublisher? changes = null,
+        IUiDispatcher? dispatcher = null) =>
+        new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
             new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
             new EmptySaveFilePicker(), new NoopDownloadSubmission());
 
@@ -182,6 +212,20 @@ public sealed class G4DriveBrowserTests
     {
         public bool CheckAccess() => true;
         public void Post(Action action) => action();
+    }
+
+    private sealed class QueuedDispatcher : IUiDispatcher
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _actions = new();
+
+        public int PendingCount => _actions.Count;
+        public bool CheckAccess() => false;
+        public void Post(Action action) => _actions.Enqueue(action);
+
+        public void Drain()
+        {
+            while (_actions.TryDequeue(out var action)) action();
+        }
     }
 
     private sealed class FakeLifetime : IDocumentLifetime

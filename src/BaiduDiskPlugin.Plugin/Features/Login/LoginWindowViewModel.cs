@@ -14,6 +14,12 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
     private readonly IExternalBrowserService _browserService;
     private CancellationTokenSource? _loginCancellation;
 
+    /// <summary>
+    /// 百度授权、账号信息与容量全部加载成功后触发。
+    /// 窗口通过该事件结束模态会话，ViewModel 不直接依赖 Avalonia Window，避免把窗口生命周期泄漏到应用逻辑。
+    /// </summary>
+    public event EventHandler? AuthorizationSucceeded;
+
     public LoginWindowViewModel(
         IDeviceAuthorizationService authorizationService,
         IBaiduAccountSession accountSession,
@@ -101,6 +107,7 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
                 progress,
                 _loginCancellation.Token);
             IsAuthorized = _accountSession.Snapshot.State == AccountSessionState.Authenticated;
+            if (IsAuthorized) AuthorizationSucceeded?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException)
         {

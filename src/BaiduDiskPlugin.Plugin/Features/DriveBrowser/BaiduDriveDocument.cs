@@ -158,7 +158,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         }
 
         if (IsAuthenticated) await LoadAsync(CurrentPath, 0, cancellationToken).ConfigureAwait(false);
-        else SetState(DriveBrowserState.AuthenticationRequired, "请先登录百度网盘。");
+        else _dispatcher.Post(() => SetState(DriveBrowserState.AuthenticationRequired, "请先登录百度网盘。"));
     }
 
     public Task NavigateAsync(RemotePath path, CancellationToken cancellationToken = default) => LoadAsync(path, 0, cancellationToken);
@@ -202,9 +202,11 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private async Task LoginAsync()
     {
-        if (await _loginDialog.ShowAsync(_lifetime.ClosingToken).ConfigureAwait(false) && !_lifetime.IsClosing)
+        // 登录窗口属于 UI 协调边界。这里保留 UI 同步上下文；LoadAsync 自身也会把所有绑定状态投递到
+        // IUiDispatcher，从而同时兼容 Standalone 和可能从后台激活 Document 的真实 Host。
+        if (await _loginDialog.ShowAsync(_lifetime.ClosingToken) && !_lifetime.IsClosing)
         {
-            await LoadAsync(CurrentPath, 0, _lifetime.ClosingToken).ConfigureAwait(false);
+            await LoadAsync(CurrentPath, 0, _lifetime.ClosingToken);
         }
     }
 
@@ -255,7 +257,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         var generation = Interlocked.Increment(ref _loadGeneration);
         _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(callerCancellation, _lifetime.ClosingToken);
         var token = _loadCancellation.Token;
-        SetState(DriveBrowserState.Loading, $"正在加载 {path.Value}");
+        // 网络请求可以在任意线程执行，但 ObservableProperty、ObservableCollection 与命令通知都属于 UI 状态。
+        // 先投递 Loading，再由完成/失败分支投递最终状态；同一 Dispatcher 队列可保持它们的先后顺序。
+        _dispatcher.Post(() => SetState(DriveBrowserState.Loading, $"正在加载 {path.Value}"));
         try
         {
             var page = await _accountSession.ExecuteAsync(
