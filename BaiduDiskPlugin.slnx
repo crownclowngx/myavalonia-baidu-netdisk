@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BaiduDiskPlugin.Plugin/BaiduDiskPlugin.Plugin.csproj" />
+    <Project Path="src/BaiduDiskPlugin.Standalone/BaiduDiskPlugin.Standalone.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BaiduDiskPlugin.Tests/BaiduDiskPlugin.Tests.csproj" />
+  </Folder>
+</Solution>

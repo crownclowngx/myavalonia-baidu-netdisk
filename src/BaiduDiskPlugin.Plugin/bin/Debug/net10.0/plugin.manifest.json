@@ -1,0 +1,13 @@
+﻿{
+"schemaVersion": 2,
+"pluginId": "myavalonia.plugin.baidu.netdisk",
+"pluginVersion": "1.0.0",
+"entryPoint": {
+"assembly": "BaiduDiskPlugin.Plugin.dll",
+"type": "BaiduDiskPlugin.Plugin.BaiduDiskPluginModule"
+},
+"sdk": {
+"minInclusive": "3.3.0",
+"maxExclusive": "4.0.0"
+}
+}
