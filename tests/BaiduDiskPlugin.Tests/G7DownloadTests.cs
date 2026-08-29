@@ -247,7 +247,10 @@ public sealed class G7DownloadTests
         var target = Path.Combine(directory.Path, "done.bin");
         var task = TaskFor(target, []) with { Status = TransferTaskStatus.Completed };
         var launcher = new CaptureDirectoryLauncher();
-        var row = new TransferTaskRowViewModel(task, new CaptureCoordinator(), launcher, new ErrorPresentationService());
+        var coordinator = new CaptureCoordinator([task]);
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), launcher, new ErrorPresentationService());
+        tool.ShowCompletedCommand.Execute(null);
+        var row = Assert.Single(tool.Items);
 
         await row.OpenDirectoryCommand.ExecuteAsync(null);
 
@@ -343,7 +346,8 @@ public sealed class G7DownloadTests
 
     private sealed class CaptureCoordinator : IBaiduTransferCoordinator
     {
-        private readonly List<TransferTaskRecord> _tasks = [];
+        private readonly List<TransferTaskRecord> _tasks;
+        public CaptureCoordinator(IEnumerable<TransferTaskRecord>? tasks = null) => _tasks = tasks?.ToList() ?? [];
         public IReadOnlyList<TransferTaskRecord> Snapshot => _tasks;
         public event EventHandler<IReadOnlyList<TransferTaskRecord>>? Changed { add { } remove { } }
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -351,6 +355,16 @@ public sealed class G7DownloadTests
         public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) { _tasks.Add(task); return Task.CompletedTask; }
         public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+    }
+
+    private sealed class ImmediateDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
     }
 
     private sealed class CaptureDirectoryLauncher : ILocalDirectoryLauncher

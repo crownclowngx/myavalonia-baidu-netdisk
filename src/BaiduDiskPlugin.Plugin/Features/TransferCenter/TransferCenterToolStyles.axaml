@@ -1,12 +1,22 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Style Selector="Border.transfer-content">
     <Setter Property="Padding" Value="12" />
-    <Setter Property="MinWidth" Value="240" />
+    <Setter Property="MinWidth" Value="300" />
   </Style>
   <Style Selector="Button.transfer-filter, Button.transfer-action">
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="8,3" />
     <Setter Property="CornerRadius" Value="3" />
+  </Style>
+  <Style Selector="Button.transfer-filter.selected">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAccentBrush}" />
+  </Style>
+  <Style Selector="Button.transfer-action.primary">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.transfer-action.danger">
+    <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
   </Style>
   <Style Selector="ListBox.transfer-list">
     <Setter Property="Background" Value="Transparent" />
@@ -22,6 +32,29 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
     <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="Border.transfer-chip">
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundBaseLowBrush}" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+  <Style Selector="Border.transfer-notice, Border.transfer-confirm">
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundBaseLowBrush}" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="Border.transfer-notice.error">
+    <Setter Property="BorderBrush" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
+  </Style>
+  <Style Selector="TextBlock.transfer-status">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.transfer-recovery">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Opacity" Value="0.78" />
   </Style>
   <Style Selector="TextBlock.transfer-caption">
     <Setter Property="FontSize" Value="11" />

@@ -270,6 +270,10 @@ public sealed class G6UploadTests
         public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) { _tasks.Add(task); return Task.CompletedTask; }
         public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
     }
 
     private sealed class TemporaryFile : IDisposable

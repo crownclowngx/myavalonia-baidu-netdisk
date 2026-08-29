@@ -197,6 +197,92 @@ public sealed class G4DriveBrowserTests
         Assert.Equal("after-login.bin", Assert.Single(document.Items).Name);
     }
 
+    [Fact]
+    public async Task 表头排序会使用默认方向从第一页重新请求()
+    {
+        var api = new SortRecordingFileApi();
+        using var document = CreateDocument(new FakeSession(true), api);
+        await document.InitializeAsync(new NewDocumentActivation("测试"), CancellationToken.None);
+        await document.NextPageCommand.ExecuteAsync(null);
+
+        await document.SortCommand.ExecuteAsync(RemoteSortField.Time);
+
+        var call = api.Calls[^1];
+        Assert.Equal(RemoteSortField.Time, call.Sort);
+        Assert.True(call.Descending);
+        Assert.Equal(0, call.Start);
+        Assert.Equal(" ↓", document.TimeSortIndicator);
+    }
+
+    [Fact]
+    public async Task 失败导航不污染后退历史且后退恢复上一个成功目录()
+    {
+        using var document = CreateDocument(new FakeSession(true), new HistoryFileApi());
+        await document.InitializeAsync(new NewDocumentActivation("测试"), CancellationToken.None);
+        await document.NavigateAsync(new RemotePath("/one"));
+        await document.NavigateAsync(new RemotePath("/two"));
+        await document.NavigateAsync(new RemotePath("/failure"));
+
+        Assert.True(document.IsFaulted);
+        await document.GoBackCommand.ExecuteAsync(null);
+
+        Assert.Equal("/one", document.CurrentPath.Value);
+        Assert.True(document.CanGoBack);
+    }
+
+    [Fact]
+    public async Task 上传通知不覆盖当前页面状态且可独立关闭()
+    {
+        var picker = new FixedFilePicker("C:\\tests\\upload.bin");
+        using var document = CreateDocument(new FakeSession(true), new ImmediateFileApi(), picker: picker);
+        await document.InitializeAsync(new NewDocumentActivation("测试"), CancellationToken.None);
+
+        await document.UploadCommand.ExecuteAsync(null);
+
+        Assert.Equal(DriveBrowserState.Ready, document.State);
+        Assert.True(document.HasOperationNotice);
+        Assert.Contains("上传队列", document.OperationNotice, StringComparison.Ordinal);
+        document.DismissNoticeCommand.Execute(null);
+        Assert.False(document.HasOperationNotice);
+    }
+
+    [Fact]
+    public async Task 激活文件提交下载且复制路径使用窄剪贴板端口()
+    {
+        var download = new RecordingDownloadSubmission();
+        var clipboard = new RecordingClipboard();
+        using var document = CreateDocument(new FakeSession(true), new ImmediateFileApi(),
+            savePicker: new FixedSaveFilePicker("C:\\tests\\download.bin"), download: download, clipboard: clipboard);
+        await document.InitializeAsync(new NewDocumentActivation("测试"), CancellationToken.None);
+        document.SelectedItem = Assert.Single(document.Items);
+
+        Assert.True(document.CanDownload);
+        Assert.Equal("下载", document.PrimaryActionText);
+        await document.ActivateSelectedCommand.ExecuteAsync(null);
+        Assert.NotNull(download.File);
+        Assert.Equal(DriveBrowserState.Ready, document.State);
+        Assert.Contains("下载队列", document.OperationNotice, StringComparison.Ordinal);
+
+        await document.CopySelectedPathCommand.ExecuteAsync(null);
+        Assert.Equal(document.SelectedItem!.Model.Path.Value, clipboard.Value);
+        Assert.Equal("网盘路径已复制。", document.OperationNotice);
+    }
+
+    [Fact]
+    public async Task 文件夹激活与账号容量排序投影均可读()
+    {
+        using var document = CreateDocument(new FakeSession(true), new ScenarioFileApi());
+        await document.InitializeAsync(new NewDocumentActivation("测试"), CancellationToken.None);
+        document.SelectedItem = document.Items.Single(item => item.Model.IsDirectory);
+
+        Assert.Equal("打开文件夹", document.PrimaryActionText);
+        Assert.Equal("测试账号", document.AccountDisplayName);
+        Assert.Contains("B", document.QuotaText, StringComparison.Ordinal);
+        Assert.InRange(document.QuotaPercent, 0, 100);
+        await document.ActivateSelectedCommand.ExecuteAsync(null);
+        Assert.Equal("/folder", document.CurrentPath.Value);
+    }
+
     private static readonly object AvaloniaGate = new();
     private static bool _avaloniaInitialized;
 
@@ -217,10 +303,14 @@ public sealed class G4DriveBrowserTests
         FakeSession session,
         IBaiduRemoteFileApi api,
         IRemoteDirectoryChangePublisher? changes = null,
-        IUiDispatcher? dispatcher = null) =>
+        IUiDispatcher? dispatcher = null,
+        ILocalFilePicker? picker = null,
+        ILocalSaveFilePicker? savePicker = null,
+        IDownloadSubmissionService? download = null,
+        IClipboardService? clipboard = null) =>
         new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
-            new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
-            new EmptySaveFilePicker(), new NoopDownloadSubmission());
+            picker ?? new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
+            savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard);
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -271,6 +361,11 @@ public sealed class G4DriveBrowserTests
         public Task<string?> PickSingleFileAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
+    private sealed class FixedFilePicker(string path) : ILocalFilePicker
+    {
+        public Task<string?> PickSingleFileAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(path);
+    }
+
     private sealed class NoopUploadSubmission : IUploadSubmissionService
     {
         public Task<Guid> SubmitAsync(string localPath, RemotePath remoteDirectory, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
@@ -281,9 +376,30 @@ public sealed class G4DriveBrowserTests
         public Task<string?> PickSavePathAsync(string suggestedFileName, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
+    private sealed class FixedSaveFilePicker(string path) : ILocalSaveFilePicker
+    {
+        public Task<string?> PickSavePathAsync(string suggestedFileName, CancellationToken cancellationToken) => Task.FromResult<string?>(path);
+    }
+
     private sealed class NoopDownloadSubmission : IDownloadSubmissionService
     {
         public Task<Guid> SubmitAsync(RemoteItem remoteFile, string localPath, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
+    }
+
+    private sealed class RecordingDownloadSubmission : IDownloadSubmissionService
+    {
+        public RemoteItem? File;
+        public Task<Guid> SubmitAsync(RemoteItem remoteFile, string localPath, CancellationToken cancellationToken)
+        {
+            File = remoteFile;
+            return Task.FromResult(Guid.NewGuid());
+        }
+    }
+
+    private sealed class RecordingClipboard : IClipboardService
+    {
+        public string? Value;
+        public Task<bool> TryCopyAsync(string text, CancellationToken cancellationToken) { Value = text; return Task.FromResult(true); }
     }
 
     private sealed class FakeSession(bool authenticated) : IBaiduAccountSession
@@ -354,6 +470,25 @@ public sealed class G4DriveBrowserTests
         {
             Interlocked.Increment(ref CallCount);
             return Task.FromResult(Page(path.Value, "item.bin"));
+        }
+    }
+
+    private sealed class SortRecordingFileApi : IBaiduRemoteFileApi
+    {
+        public List<(RemoteSortField Sort, bool Descending, int Start)> Calls { get; } = [];
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            Calls.Add((sort, descending, start));
+            return Task.FromResult(new RemotePage([Item("/file.bin", "file.bin")], start, limit, start == 0));
+        }
+    }
+
+    private sealed class HistoryFileApi : IBaiduRemoteFileApi
+    {
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            if (path.Value == "/failure") throw new BaiduApiException(BaiduErrorCategory.TransientNetwork, "安全错误");
+            return Task.FromResult(Page(path.Value, path.Value.Trim('/').NullIfEmpty("root") + ".bin"));
         }
     }
 

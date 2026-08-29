@@ -214,7 +214,7 @@ public sealed class G8CoverageClosureTests
             status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted ? "安全错误" : null)).ToArray();
         var coordinator = new ToolCoordinator(tasks);
         var launcher = new ToolLauncher();
-        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), launcher, new ErrorPresentationService());
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), launcher, new ErrorPresentationService(), new StaticSession(true));
 
         Assert.Equal(4, tool.Items.Count);
         tool.ShowCompletedCommand.Execute(null);
@@ -242,6 +242,86 @@ public sealed class G8CoverageClosureTests
         Assert.True(coordinator.CancelCount > 0);
         Assert.True(coordinator.RetryCount > 0);
     }
+
+    [Fact]
+    public async Task Tool四类批量确认均执行对应Coordinator能力()
+    {
+        var now = FixedClock.Value;
+        var tasks = new[]
+        {
+            Transfer(TransferTaskStatus.Running, "active", now),
+            Transfer(TransferTaskStatus.Completed, "completed", now),
+            Transfer(TransferTaskStatus.Failed, "failed", now, "安全错误"),
+            Transfer(TransferTaskStatus.Interrupted, "interrupted", now, "任务已取消。")
+        };
+        var coordinator = new BulkToolCoordinator(tasks);
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new ToolLauncher(),
+            new ErrorPresentationService(), new StaticSession(true));
+
+        tool.RequestCancelAllCommand.Execute(null);
+        Assert.Equal(TransferBulkAction.CancelActive, tool.PendingBulkAction);
+        Assert.Equal(1, tool.ConfirmationCount);
+        Assert.Contains("取消", tool.ConfirmationTitle, StringComparison.Ordinal);
+        Assert.Contains("协作取消", tool.ConfirmationDescription, StringComparison.Ordinal);
+        await tool.ConfirmBulkActionCommand.ExecuteAsync(null);
+        tool.ShowCompletedCommand.Execute(null);
+        Assert.Contains("完成", tool.EmptyMessage, StringComparison.Ordinal);
+        tool.RequestClearCompletedCommand.Execute(null);
+        Assert.Equal(1, tool.ConfirmationCount);
+        Assert.Contains("清空", tool.ConfirmationTitle, StringComparison.Ordinal);
+        Assert.Contains("不会删除", tool.ConfirmationDescription, StringComparison.Ordinal);
+        await tool.ConfirmBulkActionCommand.ExecuteAsync(null);
+        tool.ShowFailedCommand.Execute(null);
+        Assert.Contains("失败", tool.EmptyMessage, StringComparison.Ordinal);
+        tool.RequestRetryProblemsCommand.Execute(null);
+        Assert.Equal(2, tool.ConfirmationCount);
+        Assert.Contains("重试", tool.ConfirmationTitle, StringComparison.Ordinal);
+        Assert.Contains("当前登录账号", tool.ConfirmationDescription, StringComparison.Ordinal);
+        await tool.ConfirmBulkActionCommand.ExecuteAsync(null);
+        tool.ShowFailedCommand.Execute(null);
+        tool.RequestClearProblemsCommand.Execute(null);
+        Assert.Equal(2, tool.ConfirmationCount);
+        Assert.Contains("异常", tool.ConfirmationTitle, StringComparison.Ordinal);
+        Assert.Contains("不会删除", tool.ConfirmationDescription, StringComparison.Ordinal);
+        await tool.ConfirmBulkActionCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, coordinator.CancelAllCount);
+        Assert.Equal(1, coordinator.RetryAllCount);
+        Assert.Equal([TransferHistoryScope.Completed, TransferHistoryScope.Problems], coordinator.ClearScopes);
+        Assert.True(tool.HasNotice);
+        Assert.False(tool.IsBatchBusy);
+    }
+
+    [Fact]
+    public async Task Tool等待登录与复制操作形成明确反馈()
+    {
+        var task = Transfer(TransferTaskStatus.WaitingForAuthentication, "waiting", FixedClock.Value, "请登录。");
+        var coordinator = new BulkToolCoordinator([task]);
+        var clipboard = new RecordingClipboard();
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new ToolLauncher(),
+            new ErrorPresentationService(), new StaticSession(false), new SuccessfulLoginDialog(), clipboard);
+        var row = Assert.Single(tool.Items);
+
+        Assert.True(row.CanLogin);
+        Assert.False(row.CanRetry);
+        Assert.False(row.CanRemove);
+        Assert.False(row.IsProgressIndeterminate);
+        _ = row.ProgressText;
+        _ = row.AttemptText;
+        await row.LoginCommand.ExecuteAsync(null);
+        await row.CopySourceCommand.ExecuteAsync(null);
+        await row.CopyTargetCommand.ExecuteAsync(null);
+        await row.CopyErrorCommand.ExecuteAsync(null);
+
+        Assert.Equal("安全错误", clipboard.Values[^1]);
+        Assert.Equal("内容已复制。", tool.Notice);
+    }
+
+    private static TransferTaskRecord Transfer(TransferTaskStatus status, string name, DateTimeOffset now, string? error = null) => new(
+        Guid.NewGuid(), TransferDirection.Download, "account", 1, name, $"/source/{name}", $"C:\\target\\{name}", 42,
+        status == TransferTaskStatus.Queued ? 0 : 100, null, status, status == TransferTaskStatus.Completed ? 100 : 25,
+        status == TransferTaskStatus.Running ? 2048 : 0, status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted ? 1 : 0,
+        now, now, error is null ? null : BaiduErrorCategory.LocalIo, error == "请登录。" ? "安全错误" : error);
 
     private static BaiduOAuthApi OAuthApi() => new(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production), new FixedClock());
 
@@ -332,5 +412,50 @@ public sealed class G8CoverageClosureTests
         public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) { CancelCount++; return Task.CompletedTask; }
         public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) { RetryCount++; return Task.CompletedTask; }
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+    }
+
+    private sealed class BulkToolCoordinator(IReadOnlyList<TransferTaskRecord> tasks) : IBaiduTransferCoordinator
+    {
+        public IReadOnlyList<TransferTaskRecord> Snapshot { get; } = tasks;
+        public int CancelAllCount;
+        public int RetryAllCount;
+        public List<TransferHistoryScope> ClearScopes { get; } = [];
+        public event EventHandler<IReadOnlyList<TransferTaskRecord>>? Changed { add { } remove { } }
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken)
+        {
+            ClearScopes.Add(scope);
+            return Task.FromResult(new TransferBatchResult(1, 1, 0, 0));
+        }
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken)
+        {
+            CancelAllCount++;
+            return Task.FromResult(new TransferBatchResult(1, 1, 0, 0));
+        }
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken)
+        {
+            RetryAllCount++;
+            return Task.FromResult(new TransferBatchResult(2, 1, 1, 0, "已跳过 1 个任务。"));
+        }
+    }
+
+    private sealed class SuccessfulLoginDialog : ILoginDialogService
+    {
+        public Task<bool> ShowAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class RecordingClipboard : IClipboardService
+    {
+        public List<string> Values { get; } = [];
+        public Task<bool> TryCopyAsync(string text, CancellationToken cancellationToken) { Values.Add(text); return Task.FromResult(true); }
     }
 }

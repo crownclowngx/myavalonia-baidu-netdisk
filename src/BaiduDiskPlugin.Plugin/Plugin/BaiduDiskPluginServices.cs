@@ -52,6 +52,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IDownloadSubmissionService, DownloadSubmissionService>();
         services.AddTransient<ILocalFilePicker, AvaloniaLocalFilePicker>();
         services.AddTransient<ILocalSaveFilePicker, AvaloniaSaveFilePicker>();
+        services.AddSingleton<IClipboardService, AvaloniaClipboardService>();
         services.AddSingleton<ILocalDirectoryLauncher, SystemLocalDirectoryLauncher>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<BaiduDiskPluginReadiness>();

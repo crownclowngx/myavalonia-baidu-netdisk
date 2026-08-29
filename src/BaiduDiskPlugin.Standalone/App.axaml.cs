@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using BaiduDiskPlugin.Application.Authentication;
+using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.Transfers;
 using BaiduDiskPlugin.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 using MyAvaloniaManagement.PluginSdk;
 using MyAvaloniaManagement.PluginSdk.UI;
-using BaiduDiskPlugin.Application.Ports;
 
 namespace BaiduDiskPlugin.Standalone;
 
@@ -23,6 +25,7 @@ public sealed partial class App : Avalonia.Application
             var registration = new PreviewPluginRegistration();
             new BaiduDiskPluginModule().Configure(registration);
             registration.Services.AddSingleton<IPluginWindowInteraction, StandaloneWindowInteraction>();
+            registration.Services.AddSingleton<IBaiduDiskDataPaths, StandaloneDataPaths>();
             if (!string.Equals(
                     Environment.GetEnvironmentVariable("BAIDU_NETDISK_STANDALONE_REAL_NETWORK"),
                     "1",
@@ -34,6 +37,9 @@ public sealed partial class App : Avalonia.Application
                 registration.Services.AddSingleton<IBaiduRemoteFileApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduUploadApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduDownloadApi>(offlineApis);
+                var demoTransfers = new StandaloneDemoTransferCoordinator();
+                registration.Services.AddSingleton<IBaiduTransferCoordinator>(demoTransfers);
+                registration.Services.AddSingleton<ITransferRuntimeLifecycle>(demoTransfers);
             }
             registration.Services.AddScoped<IDocumentLifetime, PreviewDocumentLifetime>();
             _provider = registration.Services.BuildServiceProvider(new ServiceProviderOptions

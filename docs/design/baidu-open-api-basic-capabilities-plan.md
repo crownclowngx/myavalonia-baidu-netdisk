@@ -1,13 +1,13 @@
 # BaiduDiskPlugin 百度网盘开放 API 基础能力实施计划
 
-> 计划状态：G0–G8 开发期实施完成；始终 `publishable=false`
+> 计划状态：G0–G8 开发期实施完成；G9 按产品决定永久跳过；始终 `publishable=false`
 > 基线日期：2026-08-29
 > 插件源码基线：`e1cd514`（仅包含模板示例能力）
 > 当前交付基线：.NET 10、Plugin SDK/UI `3.3.0`、manifest schema 2、Windows x64
 > HTTP 技术选择：Flurl.Http `4.0.2`，只调用百度网盘开放平台公开 HTTP API
 
 > 开发期门禁约束：G0–G8 不运行 AIFLOW、Windows CI/Smoke、ReleaseAcceptance，
-> 不生成发布 ZIP，也不执行真实 Host、ALC 或真实账号发布验收。上述事项统一延后到 G9。
+> 不生成发布 ZIP，也不执行真实 Host、ALC 或真实账号发布验收。G9 已永久跳过，上述事项不再纳入当前项目计划。
 
 | 实施包 | 状态 | 记录 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 | G6 | 已完成 | `docs/plan-history/baidu-netdisk/g6-file-upload-loop.md` |
 | G7 | 已完成 | `docs/plan-history/baidu-netdisk/g7-file-download-loop.md` |
 | G8 | 已完成 | `docs/plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md` |
-| G9 | 延后 | 发布阶段另行执行 |
+| G9 | 已跳过 | 产品决定不再执行 ZIP、真实 Host、ALC、真实账号与发布验收 |
 
 本文定义 BaiduDiskPlugin 第一阶段登录、目录浏览、文件上传和文件下载的产品形态、边界、依赖、
 协议事实、实施顺序和验收门禁。它不以百度 Go SDK 作为运行时依赖；官方 SDK 仅用于交叉核对 HTTP
@@ -78,7 +78,7 @@ HTTP、凭据、远端文件模型或传输任务。第一阶段要形成以下�
 - 默认远端根目录由应用配置明确给出，不从显示名称拼接 `/apps/<name>`；
 - 默认上传冲突策略为服务端自动重命名；
 - 默认下载冲突策略为本地自动编号，不覆盖已有文件；
-- 第一版真实 Host 验收使用 Windows x64。
+- 原计划假设真实 Host 验收使用 Windows x64；该验收已随 G9 永久跳过，不再是当前完成条件。
 
 若未来要公开分发给不受信任用户，必须另立计划，把本地 SecretKey 模式替换为服务端 OAuth Broker，
 重新完成威胁模型、隐私、凭据迁移和发布验收。桌面 DLL 无法安全隐藏固定 SecretKey，代码混淆不能
@@ -861,7 +861,7 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 默认测试必须阻止外网。真实联网测试通过环境变量和显式分类启用，不使用个人根目录作为测试目标，不在
 日志中输出凭据。
 
-## 14. G0–G9 独立实施包
+## 14. G0–G8 实施包与已跳过的 G9
 
 ### G0：冻结协议、产品与依赖基线
 
@@ -876,7 +876,7 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 - 删除模板 Workbench Command、菜单贡献和示例消息；
 - 在 `Directory.Packages.props` 增加 Flurl.Http `[4.0.2]`；
 - Plugin 项目增加 PackageReference 和 `Flurl;Flurl.Http` 私有资产；
-- 生成 lock file；私有依赖 ZIP 闭包验证延后到 G9；
+- 生成 lock file；私有依赖 ZIP 闭包不执行，因为 G9 已按产品决定跳过；
 - 在协议基线中记录已确认的方案 A、内部发行边界和禁止公开分发声明；
 - 固定 AppKey/SecretKey 的首次配置入口、保护方式和删除语义。
 
@@ -884,7 +884,7 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 
 - Debug/Release locked restore 和零警告构建；
 - 模板示例身份、文本和测试零残留；
-- 不生成 ZIP；仅验证锁文件和项目私有资产声明，闭包验收延后到 G9；
+- 不生成 ZIP；仅验证锁文件和项目私有资产声明，ZIP 闭包验收不再纳入当前计划；
 - 所有未确认协议事实有明确阻断状态，不以 TODO 进入生产实现。
 
 回滚：只移除新文档、Flurl 声明和模板清理，不改变 Host 或 SDK。
@@ -1093,40 +1093,25 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 
 回滚：按功能开关禁用 Submission 或真实网络入口，不回退凭据格式或注册协议。
 
-### G9：正式 ZIP、真实 Host 和文档封板
+### G9：正式 ZIP、真实 Host 和文档封板（已跳过）
 
-目标：以发布形态证明插件，而不是以 Standalone 或源码引用宣告完成。
+状态：**已按产品决定永久跳过，不再实施。**
 
-实施：
+原计划包含 Release package、正式 ZIP 资产闭包、真实 Host/ALC、真实账号上传下载 Hash 闭环和发布文档封板。
+这些工作均未执行，也不得因为本节标记为跳过而视为已经通过。项目继续保持 `publishable=false`，只进行
+本地 Debug/Release 构建、离线测试、覆盖率和 Standalone 开发预览。
 
-- Release locked restore、build、test、package；
-- 检查 manifest、deps、Flurl 私有资产和共享程序集排除；
-- 使用正式 ZIP 在真实 Host 独立 ALC 加载；
-- 验证 Document Scope、Tool singleton、Lifecycle、Dock hide/restore；
-- 在显式测试账号和独立远端测试目录执行登录→上传→列表→下载→Hash 闭环；
-- 人工清理测试远端文件，不为自动清理偷加删除产品能力；
-- 更新 README、开发说明、协议文档、测试说明和发布说明；
-- 为 G0–G9 写实际 plan-history 记录。
-
-门禁：
-
-- Plugin、Standalone、Tests 零警告；
-- 正式 ZIP 可重复生成且资产闭包确定；
-- Host Default ALC 继续提供 SDK/Avalonia，插件私有 ALC 加载 Flurl；
-- 无 Host ProjectReference、Host internal 类型或绝对开发机路径；
-- 真实闭环文件 Hash 一致；
-- 所有敏感值在终端、测试输出、Host 诊断和计划记录中均已脱敏；
-- 当前 `publishable` 状态和 Linux/公开分发边界被明确记录。
-
-回滚：撤下候选 ZIP，保留源码和 plan-history 证据；公开版本不可覆盖同版本制品。
+跳过 G9 不改变 G0–G8 已形成的开发期能力，也不触发数据迁移或制品回滚。未来若重新产生发布需求，必须
+新建独立发布计划并重新确认 SDK、RID、依赖闭包、安全、真实 Host 和真实账号验收，不能直接恢复本节的
+历史门禁并假定其仍然有效。
 
 ## 15. 执行与合并纪律
 
-1. 严格按 G0→G9 执行；后续 G 不得用临时代码绕过前一 G 的失败门禁；
+1. G0→G8 已按顺序实施；G9 按产品决定跳过，不得把跳过解释为发布门禁通过；
 2. 每个 G 独立提交，提交只包含本 G 的生产、测试和文档；
 3. 不在同一提交中修改 Host SDK、BiliDownloader 或其他插件；
 4. Flurl、凭据格式、Task schema 和稳定 ID 变化必须在对应 G 记录兼容影响；
-5. 不为追求绿色测试跳过真实 ZIP、ALC 或 Host 验收；
+5. 当前只声明开发期质量，不生成 ZIP，也不声明 ALC、真实 Host 或真实账号已经验收；
 6. 默认测试不访问外网，真实联网只能通过明确命令和凭据环境启用；
 7. 计划中的类型名可因实现证据调整，但职责、所有权和依赖方向不得退化；
 8. 若官方 API 与本计划矩阵冲突，先更新 G0 协议事实和本文，再改实现；
@@ -1191,11 +1176,11 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 ### 16.7 依赖与发布
 
 - [x] Flurl.Http `[4.0.2]` 与锁文件一致；
-- [ ] ZIP 包含 Flurl.dll 和 Flurl.Http.dll；
-- [ ] ZIP 不重复打包 Host 共享程序集；
-- [ ] Standalone 不进入正式 ZIP；
-- [ ] 正式 ZIP 在真实 Host 独立 ALC 加载；
-- [ ] manifest、SDK 区间、RID 和稳定 ID 与计划一致。
+- 不适用（G9 已跳过）：ZIP 私有依赖闭包；
+- 不适用（G9 已跳过）：Host 共享程序集排除；
+- 不适用（G9 已跳过）：Standalone 的正式 ZIP 排除；
+- 不适用（G9 已跳过）：真实 Host 独立 ALC 加载；
+- 不适用（G9 已跳过）：正式制品 manifest、SDK 区间和 RID 验收。
 
 ## 17. 明确延后
 
@@ -1221,17 +1206,17 @@ Standalone 不模拟 manifest、ALC、真实 Dock、Host lifecycle 或发布包�
 2. [x] 登录、刷新、退出和凭据安全闭环完成；
 3. [x] 文件浏览 Document 完成且多实例隔离；
 4. [x] 传输 Tool 为 singleton，隐藏不影响任务；
-5. [ ] 文件上传和下载均通过真实 HTTP 链路；
+5. 不适用（G9 已跳过）：真实账号上传和下载 HTTP 闭环；
 6. [x] 传输取消、重试、故障和崩溃恢复符合状态机；
-7. [ ] Flurl 只存在于 Infrastructure，并作为插件私有依赖正确打包；
+7. [x] Flurl 只存在于 Infrastructure；正式 ZIP 私有依赖打包验收不适用；
 8. [x] 无 Token、Secret、code、dlink 或个人路径泄露；
 9. [x] 默认自动测试完全离线；
-10. [ ] 真实账号闭环在独立测试目录通过且 Hash 一致；
-11. [ ] 正式 ZIP 在真实 Host 的 Document/Tool/Lifecycle/ALC 链通过；
+10. 不适用（G9 已跳过）：真实账号独立目录与 Hash 闭环；
+11. 不适用（G9 已跳过）：正式 ZIP、真实 Host 与 ALC 链；
 12. [x] Standalone 只作为预览，不冒充 Host 验收；
 13. [x] Plugin SDK、manifest、Document envelope 和 layout 没有被扩张；
 14. [x] G0–G8 都有实际 plan-history、测试命令、制品和回滚记录；
 15. [x] Windows x64、Linux、公开分发和 publishable 状态均被如实声明。
 
-任一项未完成时，插件只能保持开发或候选状态。不得通过保存明文 Token、把 SecretKey 打进公开 DLL、
-让 ViewModel 直接调用 Flurl、把任务绑到 Tool 可见性、跳过正式 ZIP/Host 验收或降低测试门槛来宣称完成。
+插件保持开发状态且 `publishable=false`。不得通过保存明文 Token、把 SecretKey 打进公开 DLL、让 ViewModel
+直接调用 Flurl、把任务绑到 Tool 可见性、把跳过的发布项写成已通过或降低测试门槛来宣称完成正式发布。

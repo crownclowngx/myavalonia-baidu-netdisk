@@ -119,6 +119,139 @@ public sealed class G5TransferCoordinatorTests
         Assert.NotNull(new LoginWindow());
     }
 
+    [Fact]
+    public async Task 清空只删除指定终态且活动任务不能移除()
+    {
+        var completed = TaskRecord(TransferDirection.Download, TransferTaskStatus.Completed);
+        var failed = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Failed);
+        var active = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Queued);
+        var store = new MemoryStore([completed, failed, active]);
+        var coordinator = CreateCoordinator(store, new ImmediateExecutor(TransferDirection.Upload), new ImmediateExecutor(TransferDirection.Download));
+        await coordinator.StartAsync(CancellationToken.None);
+        var savesBeforeClear = store.SaveCount;
+
+        var result = await coordinator.ClearTerminalAsync(TransferHistoryScope.Completed, CancellationToken.None);
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.DoesNotContain(coordinator.Snapshot, task => task.Id == completed.Id);
+        Assert.Contains(coordinator.Snapshot, task => task.Id == failed.Id);
+        Assert.Contains(coordinator.Snapshot, task => task.Id == active.Id);
+        Assert.Equal(savesBeforeClear + 1, store.SaveCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.RemoveTerminalAsync(active.Id, CancellationToken.None));
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task 清空持久化失败会恢复内存记录()
+    {
+        var completed = TaskRecord(TransferDirection.Download, TransferTaskStatus.Completed);
+        var store = new MemoryStore([completed]);
+        var coordinator = CreateCoordinator(store, new ImmediateExecutor(TransferDirection.Upload), new ImmediateExecutor(TransferDirection.Download));
+        await coordinator.StartAsync(CancellationToken.None);
+        store.FailNextSave = true;
+
+        await Assert.ThrowsAsync<IOException>(() => coordinator.ClearTerminalAsync(TransferHistoryScope.Completed, CancellationToken.None));
+
+        Assert.Contains(coordinator.Snapshot, task => task.Id == completed.Id);
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task 批量取消只处理活动任务并形成稳定中断状态()
+    {
+        var queued = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Queued);
+        var waiting = TaskRecord(TransferDirection.Download, TransferTaskStatus.WaitingForAuthentication);
+        var completed = TaskRecord(TransferDirection.Download, TransferTaskStatus.Completed);
+        var coordinator = CreateCoordinator(new MemoryStore([queued, waiting, completed]), new ImmediateExecutor(TransferDirection.Upload), new ImmediateExecutor(TransferDirection.Download));
+        await coordinator.StartAsync(CancellationToken.None);
+
+        var result = await coordinator.CancelAllAsync(CancellationToken.None);
+
+        Assert.Equal(2, result.Succeeded);
+        Assert.Equal(TransferTaskStatus.Interrupted, coordinator.Snapshot.Single(task => task.Id == queued.Id).Status);
+        Assert.Equal(TransferTaskStatus.Interrupted, coordinator.Snapshot.Single(task => task.Id == waiting.Id).Status);
+        Assert.Equal(TransferTaskStatus.Completed, coordinator.Snapshot.Single(task => task.Id == completed.Id).Status);
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public void 高频快照更新保持同一任务行实例并更新汇总()
+    {
+        var task = TaskRecord(TransferDirection.Download, TransferTaskStatus.Running);
+        var coordinator = new RecordingCoordinator([task]);
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher(), new ErrorPresentationService());
+        var firstRow = Assert.Single(tool.Items);
+
+        coordinator.Raise([task with { TransferredBytes = 50, BytesPerSecond = 2048 }]);
+
+        var updatedRow = Assert.Single(tool.Items);
+        Assert.Same(firstRow, updatedRow);
+        Assert.Equal(50, updatedRow.ProgressPercent);
+        Assert.Equal(2048, tool.TotalBytesPerSecond);
+        Assert.Equal("进行中 1", tool.ActiveFilterText);
+    }
+
+    [Fact]
+    public void 批量清空先进入确认态且明确不会删除文件()
+    {
+        var task = TaskRecord(TransferDirection.Download, TransferTaskStatus.Completed);
+        var coordinator = new RecordingCoordinator([task]);
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher(), new ErrorPresentationService());
+        tool.ShowCompletedCommand.Execute(null);
+
+        tool.RequestClearCompletedCommand.Execute(null);
+
+        Assert.True(tool.IsConfirmationPending);
+        Assert.Contains("1 条", tool.ConfirmationTitle, StringComparison.Ordinal);
+        Assert.Contains("不会删除本地或网盘文件", tool.ConfirmationDescription, StringComparison.Ordinal);
+        tool.CancelBulkActionCommand.Execute(null);
+        Assert.False(tool.IsConfirmationPending);
+    }
+
+    [Fact]
+    public async Task 批量重试只接受当前账号并复用任务身份()
+    {
+        var failed = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Failed);
+        var interrupted = TaskRecord(TransferDirection.Download, TransferTaskStatus.Interrupted);
+        var otherAccount = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Failed) with { AccountId = "other" };
+        var upload = new GateExecutor(TransferDirection.Upload);
+        var download = new GateExecutor(TransferDirection.Download);
+        var coordinator = CreateCoordinator(new MemoryStore([failed, interrupted, otherAccount]), upload, download);
+        await coordinator.StartAsync(CancellationToken.None);
+
+        var result = await coordinator.RetryAllAsync(CancellationToken.None);
+
+        Assert.Equal(3, result.Requested);
+        Assert.Equal(2, result.Succeeded);
+        Assert.Equal(1, result.Skipped);
+        await Task.WhenAll(upload.FirstStarted, download.FirstStarted).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, coordinator.Snapshot.Single(task => task.Id == failed.Id).Attempt);
+        Assert.Equal(1, coordinator.Snapshot.Single(task => task.Id == interrupted.Id).Attempt);
+        Assert.Equal(TransferTaskStatus.Failed, coordinator.Snapshot.Single(task => task.Id == otherAccount.Id).Status);
+        upload.ReleaseAll();
+        download.ReleaseAll();
+        await WaitForAsync(() => coordinator.Snapshot.Where(task => task.AccountId == "account").All(task => task.Status == TransferTaskStatus.Completed));
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Tool命令异常会显示安全通知且不会离开当前筛选()
+    {
+        var task = TaskRecord(TransferDirection.Upload, TransferTaskStatus.Failed);
+        var coordinator = new FailingActionCoordinator([task]);
+        using var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher(),
+            new ErrorPresentationService(), new CoordinatorAccountSession());
+        tool.ShowFailedCommand.Execute(null);
+        var row = Assert.Single(tool.Items);
+
+        await row.RetryCommand.ExecuteAsync(null);
+
+        Assert.True(tool.IsNoticeError);
+        Assert.Equal(TransferTaskFilter.Failed, tool.Filter);
+        Assert.Contains("测试拒绝重试", tool.Notice, StringComparison.Ordinal);
+        Assert.False(row.IsBusy);
+    }
+
     private static BaiduTransferCoordinator CreateCoordinator(MemoryStore store, params ITransferTaskExecutor[] executors) =>
         new(store, executors, new FixedClock(), new CoordinatorAccountSession());
 
@@ -162,10 +295,12 @@ public sealed class G5TransferCoordinatorTests
     {
         private IReadOnlyList<TransferTaskRecord> _tasks = initial ?? [];
         public int SaveCount;
+        public bool FailNextSave;
         public Task<IReadOnlyList<TransferTaskRecord>> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(_tasks);
         public Task SaveAsync(IReadOnlyCollection<TransferTaskRecord> tasks, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref SaveCount);
+            if (FailNextSave) { FailNextSave = false; throw new IOException("测试持久化失败。"); }
             _tasks = tasks.ToArray();
             return Task.CompletedTask;
         }
@@ -226,7 +361,26 @@ public sealed class G5TransferCoordinatorTests
         public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
         public void Raise(IReadOnlyList<TransferTaskRecord> value) { Snapshot = value; Changed?.Invoke(this, value); }
+    }
+
+    private sealed class FailingActionCoordinator(IReadOnlyList<TransferTaskRecord> snapshot) : IBaiduTransferCoordinator
+    {
+        public IReadOnlyList<TransferTaskRecord> Snapshot { get; } = snapshot;
+        public event EventHandler<IReadOnlyList<TransferTaskRecord>>? Changed { add { } remove { } }
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task CancelAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RetryAsync(Guid taskId, CancellationToken cancellationToken) => Task.FromException(new InvalidOperationException("测试拒绝重试。"));
+        public Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
+        public Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken) => Task.FromResult(new TransferBatchResult(0, 0, 0, 0));
     }
 
     private static readonly object AvaloniaGate = new();

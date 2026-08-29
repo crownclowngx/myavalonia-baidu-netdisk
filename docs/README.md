@@ -31,8 +31,8 @@ dotnet test -c Debug --no-build
 dotnet run --project src/BaiduDiskPlugin.Standalone
 ```
 
-Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象图。写到可以联调时，再把干净的插件目录
-部署到真实 Host；发布前则必须生成正式 ZIP。不要把 Standalone 能运行当成 Host 验收已经通过。
+Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象图。G9 已按产品决定永久跳过，因此当前
+项目不部署真实 Host、不生成正式 ZIP，也不执行 ALC 或真实账号发布验收。Standalone 能运行只代表开发预览通过。
 
 ## 接下来阅读
 
@@ -42,6 +42,7 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 4. [SOLID 与设计模式说明](solid-and-design-patterns.md)
 5. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
 6. [G8 开发期封板记录](plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md)
+7. [V1 版本交互改造计划](design/baidu-netdisk-v1-interaction-refactor-plan.md)
 
 ## 开发前记住
 
@@ -50,5 +51,5 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 - 插件只通过公开 Plugin SDK 接入 Host，不引用 Host 内部项目。
 - 新增插件运行时 NuGet 包时，要同时更新根目录 `Directory.Packages.props`、Plugin 项目的
   `PackageReference` 和 `ManagedPluginPrivatePackage`；完整示例见部署文档。
-- 当前 G0–G8 始终 `publishable=false`；发布、真实 Host 与 Windows 发布门禁全部留到 G9。
+- 当前始终 `publishable=false`；G9 已永久跳过，不执行发布、真实 Host、ALC 与 Windows 发布门禁。
 - Standalone 默认离线，不得把预览运行当作发布验收。

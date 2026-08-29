@@ -8,46 +8,98 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://BaiduDiskPlugin.Plugin/Features/TransferCenter/TransferCenterToolStyles.axaml" />
   </UserControl.Styles>
+
   <Border Classes="transfer-content">
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
-      <StackPanel Spacing="2">
-        <TextBlock FontSize="17" FontWeight="SemiBold" Text="传输中心" />
-        <TextBlock Classes="transfer-caption" Text="上传与下载在后台各自串行执行" />
-      </StackPanel>
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="9">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="2">
+          <TextBlock FontSize="17" FontWeight="SemiBold" Text="传输中心" />
+          <TextBlock Classes="transfer-caption" Text="{Binding SummaryText}" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Classes="transfer-caption" Text="上传与下载分别串行" VerticalAlignment="Center" />
+      </Grid>
 
-      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
-        <Button Classes="transfer-filter" Content="活动" Command="{Binding ShowActiveCommand}" AutomationProperties.Name="显示活动传输" />
-        <Button Classes="transfer-filter" Content="完成" Command="{Binding ShowCompletedCommand}" AutomationProperties.Name="显示已完成传输" />
-        <Button Classes="transfer-filter" Content="失败" Command="{Binding ShowFailedCommand}" AutomationProperties.Name="显示失败传输" />
-      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Button Classes="transfer-filter" Classes.selected="{Binding IsActiveFilter}" Content="{Binding ActiveFilterText}" Command="{Binding ShowActiveCommand}" AutomationProperties.Name="显示进行中的传输" />
+          <Button Classes="transfer-filter" Classes.selected="{Binding IsCompletedFilter}" Content="{Binding CompletedFilterText}" Command="{Binding ShowCompletedCommand}" AutomationProperties.Name="显示已完成传输" />
+          <Button Classes="transfer-filter" Classes.selected="{Binding IsProblemFilter}" Content="{Binding ProblemFilterText}" Command="{Binding ShowFailedCommand}" AutomationProperties.Name="显示异常传输" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+          <Button Classes="transfer-action danger" Content="取消全部" Command="{Binding RequestCancelAllCommand}" IsVisible="{Binding IsActiveFilter}" />
+          <Button Classes="transfer-action" Content="清空完成" Command="{Binding RequestClearCompletedCommand}" IsVisible="{Binding IsCompletedFilter}" />
+          <Button Classes="transfer-action" Content="全部重试" Command="{Binding RequestRetryProblemsCommand}" IsVisible="{Binding IsProblemFilter}" />
+          <Button Classes="transfer-action" Content="清空异常" Command="{Binding RequestClearProblemsCommand}" IsVisible="{Binding IsProblemFilter}" />
+        </StackPanel>
+      </Grid>
 
-      <Grid Grid.Row="2">
+      <Border Grid.Row="2" Classes="transfer-notice" Classes.error="{Binding IsNoticeError}" IsVisible="{Binding HasNotice}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+          <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="transfer-action" Content="关闭" Command="{Binding DismissNoticeCommand}" />
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="3" Classes="transfer-confirm" IsVisible="{Binding IsConfirmationPending}">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{Binding ConfirmationTitle}" TextWrapping="Wrap" />
+          <TextBlock Grid.Row="1" Classes="transfer-caption" Text="{Binding ConfirmationDescription}" TextWrapping="Wrap" />
+          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="5">
+            <Button Classes="transfer-action" Content="取消" Command="{Binding CancelBulkActionCommand}" />
+            <Button Classes="transfer-action primary" Content="确认执行" Command="{Binding ConfirmBulkActionCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="4">
         <ListBox Classes="transfer-list" ItemsSource="{Binding Items}" AutomationProperties.Name="传输任务列表">
           <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:TransferTaskRowViewModel">
-              <Border Classes="transfer-row" AutomationProperties.Name="{Binding DisplayName}">
+              <Border Classes="transfer-row" AutomationProperties.Name="{Binding DisplayName}" ToolTip.Tip="{Binding Task.Target}">
                 <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5">
                   <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="1" Classes="transfer-caption" Text="{Binding DirectionText}" />
-                  <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" AutomationProperties.Name="传输进度" />
-                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
-                    <TextBlock Classes="transfer-caption" Text="{Binding StatusText}" />
-                    <TextBlock Classes="transfer-caption" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Classes="transfer-caption" Text="{Binding SpeedText}" />
-                  </StackPanel>
-                  <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="transfer-caption" Text="{Binding RecoveryText}" TextWrapping="Wrap" />
-                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                    <Button Classes="transfer-action" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" AutomationProperties.Name="取消传输" />
-                    <Button Classes="transfer-action" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" AutomationProperties.Name="重试传输" />
-                    <Button Classes="transfer-action" Content="打开目录" Command="{Binding OpenDirectoryCommand}" IsVisible="{Binding CanOpenDirectory}" AutomationProperties.Name="打开下载所在目录" />
-                  </StackPanel>
+                  <Border Grid.Column="1" Classes="transfer-chip"><TextBlock Classes="transfer-caption" Text="{Binding DirectionText}" /></Border>
+                  <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <ProgressBar Height="5" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsIndeterminate="{Binding IsProgressIndeterminate}" AutomationProperties.Name="传输进度" />
+                    <TextBlock Grid.Column="1" Classes="transfer-caption" Text="{Binding ProgressText}" />
+                  </Grid>
+                  <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <WrapPanel>
+                      <TextBlock Classes="transfer-status" Text="{Binding StatusText}" Margin="0,0,8,0" />
+                      <TextBlock Classes="transfer-caption" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                      <TextBlock Classes="transfer-caption" Text="{Binding SpeedText}" Margin="0,0,8,0" />
+                      <TextBlock Classes="transfer-caption" Text="{Binding AttemptText}" Margin="0,0,8,0" />
+                      <TextBlock Classes="transfer-caption" Text="{Binding UpdatedText}" />
+                    </WrapPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                      <Button Classes="transfer-action" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" AutomationProperties.Name="取消传输" />
+                      <Button Classes="transfer-action" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding CanLogin}" AutomationProperties.Name="登录任务所属账号" />
+                      <Button Classes="transfer-action" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" AutomationProperties.Name="重试传输" />
+                      <Button Classes="transfer-action" Content="打开目录" Command="{Binding OpenDirectoryCommand}" IsVisible="{Binding CanOpenDirectory}" AutomationProperties.Name="打开下载所在目录" />
+                      <Button Classes="transfer-action" Content="更多" AutomationProperties.Name="更多任务操作">
+                        <Button.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="复制源路径" Command="{Binding CopySourceCommand}" />
+                            <MenuItem Header="复制目标路径" Command="{Binding CopyTargetCommand}" />
+                            <MenuItem Header="复制错误信息" Command="{Binding CopyErrorCommand}" IsVisible="{Binding HasError}" />
+                            <Separator />
+                            <MenuItem Header="移除此记录" Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
+                          </ContextMenu>
+                        </Button.ContextMenu>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="transfer-recovery" Text="{Binding RecoveryText}" TextWrapping="Wrap" IsVisible="{Binding HasError}" />
                 </Grid>
               </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Opacity="0.65" />
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5" IsVisible="{Binding IsEmpty}">
+          <TextBlock Text="{Binding EmptyMessage}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock Classes="transfer-caption" Text="新任务会自动显示在这里" HorizontalAlignment="Center" />
+        </StackPanel>
       </Grid>
     </Grid>
   </Border>

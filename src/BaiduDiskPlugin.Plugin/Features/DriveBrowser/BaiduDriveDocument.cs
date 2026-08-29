@@ -2,27 +2,21 @@ using System.Collections.ObjectModel;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.Transfers;
 using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Features.Login;
-using BaiduDiskPlugin.Application.Transfers;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MyAvaloniaManagement.PluginSdk;
 
 namespace BaiduDiskPlugin.Features.DriveBrowser;
 
-public enum DriveBrowserState
-{
-    Idle,
-    AuthenticationRequired,
-    Loading,
-    Ready,
-    Empty,
-    Faulted
-}
-
+public enum DriveBrowserState { Idle, AuthenticationRequired, Loading, Ready, Empty, Faulted }
+public enum DriveNoticeKind { Information, Error }
 public sealed record BreadcrumbItem(string DisplayName, RemotePath Path);
+internal sealed record DriveLocation(RemotePath Path, int Start);
+internal enum DriveNavigationMode { Replace, PushHistory, Back }
 
 public sealed partial class RemoteItemRowViewModel(RemoteItem model) : ObservableObject
 {
@@ -31,6 +25,7 @@ public sealed partial class RemoteItemRowViewModel(RemoteItem model) : Observabl
     public string TypeText => Model.IsDirectory ? "文件夹" : "文件";
     public string SizeText => Model.IsDirectory ? "—" : ByteSize.Format(Model.Size);
     public string ModifiedText => Model.ModifiedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+    public string AutomationName => $"{TypeText} {Name}，{SizeText}，修改于 {ModifiedText}";
 }
 
 internal static class ByteSize
@@ -46,7 +41,10 @@ internal static class ByteSize
     }
 }
 
-/// <summary>一个网盘浏览标签页的全部局部状态。</summary>
+/// <summary>
+/// 一个网盘浏览标签页的全部局部状态。每个实例独占路径、选择、历史和请求代际；账号与传输仍来自
+/// 插件级服务。这样关闭或切换一个 Document 不会改变其他 Document，也不会停止后台传输。
+/// </summary>
 public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocument, IDisposable
 {
     private readonly IBaiduAccountSession _accountSession;
@@ -59,7 +57,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly IRemoteDirectoryChangePublisher _directoryChanges;
     private readonly ILocalSaveFilePicker _saveFilePicker;
     private readonly IDownloadSubmissionService _downloadSubmission;
+    private readonly IClipboardService _clipboard;
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
+    private readonly List<DriveLocation> _backStack = [];
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
     private bool _disposed;
@@ -75,7 +75,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         IUploadSubmissionService uploadSubmission,
         IRemoteDirectoryChangePublisher directoryChanges,
         ILocalSaveFilePicker saveFilePicker,
-        IDownloadSubmissionService downloadSubmission)
+        IDownloadSubmissionService downloadSubmission,
+        IClipboardService? clipboard = null)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -87,19 +88,30 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _directoryChanges = directoryChanges;
         _saveFilePicker = saveFilePicker;
         _downloadSubmission = downloadSubmission;
+        _clipboard = clipboard ?? UnavailableClipboardService.Instance;
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
+
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
+        RetryLoadCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
         LoginCommand = new AsyncRelayCommand(LoginAsync, () => !IsAuthenticated);
         LogoutCommand = new AsyncRelayCommand(LogoutAsync, () => IsAuthenticated);
-        GoUpCommand = new AsyncRelayCommand(GoUpAsync, () => CurrentPath.Parent is not null && IsAuthenticated);
-        OpenSelectedCommand = new AsyncRelayCommand(OpenSelectedAsync, () => SelectedItem?.Model.IsDirectory == true && !IsLoading);
-        NextPageCommand = new AsyncRelayCommand(NextPageAsync, () => HasNextPage && !IsLoading);
-        PreviousPageCommand = new AsyncRelayCommand(PreviousPageAsync, () => Start > 0 && !IsLoading);
-        NavigateBreadcrumbCommand = new AsyncRelayCommand<RemotePath>(NavigateBreadcrumbAsync, path => path is not null && IsAuthenticated && !IsLoading);
-        CycleSortCommand = new RelayCommand(CycleSort);
-        ToggleSortDirectionCommand = new RelayCommand(ToggleSortDirection);
+        GoUpCommand = new AsyncRelayCommand(GoUpAsync, () => CurrentPath.Parent is not null && CanLoad());
+        GoBackCommand = new AsyncRelayCommand(GoBackAsync, () => CanGoBack && CanLoad());
+        ActivateSelectedCommand = new AsyncRelayCommand(ActivateSelectedAsync, () => CanActivateSelected);
+        OpenSelectedCommand = new AsyncRelayCommand(OpenSelectedFolderAsync, () => SelectedItem?.Model.IsDirectory == true && CanLoad());
+        NextPageCommand = new AsyncRelayCommand(NextPageAsync, () => HasNextPage && CanLoad());
+        PreviousPageCommand = new AsyncRelayCommand(PreviousPageAsync, () => Start > 0 && CanLoad());
+        NavigateBreadcrumbCommand = new AsyncRelayCommand<RemotePath>(NavigateBreadcrumbAsync, path => path is not null && CanLoad());
+        SortCommand = new AsyncRelayCommand<RemoteSortField>(SortAsync, _ => CanLoad());
+        // 旧命令保留为兼容入口，但同样走真实异步加载；正式 View 不再展示轮换式排序按钮。
+        CycleSortCommand = new AsyncRelayCommand(CycleSortAsync, CanLoad);
+        ToggleSortDirectionCommand = new AsyncRelayCommand(ToggleSortDirectionAsync, CanLoad);
         UploadCommand = new AsyncRelayCommand(UploadAsync, () => CanUpload);
         DownloadCommand = new AsyncRelayCommand(DownloadAsync, () => CanDownload);
+        CopySelectedPathCommand = new AsyncRelayCommand(CopySelectedPathAsync, () => SelectedItem is not null && !IsLoading);
+        ClearSelectionCommand = new RelayCommand(() => SelectedItem = null, () => SelectedItem is not null);
+        DismissNoticeCommand = new RelayCommand(ClearNotice, () => HasOperationNotice);
+
         _accountSession.Changed += OnAccountChanged;
         _directoryChanges.Changed += OnRemoteDirectoryChanged;
         ApplyAccountSnapshot(_accountSession.Snapshot);
@@ -115,6 +127,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private RemoteItemRowViewModel? _selectedItem;
     [ObservableProperty] private DriveBrowserState _state = DriveBrowserState.Idle;
     [ObservableProperty] private string _statusMessage = "正在等待插件初始化。";
+    [ObservableProperty] private string? _operationNotice;
+    [ObservableProperty] private DriveNoticeKind _operationNoticeKind;
     [ObservableProperty] private int _start;
     [ObservableProperty] private int _limit = 100;
     [ObservableProperty] private RemoteSortField _sortField = RemoteSortField.Name;
@@ -126,26 +140,46 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public bool IsEmpty => State == DriveBrowserState.Empty;
     public bool IsFaulted => State == DriveBrowserState.Faulted;
     public bool IsAuthenticationRequired => State == DriveBrowserState.AuthenticationRequired;
+    public bool IsBlockingLoading => IsLoading && Items.Count == 0;
+    public bool IsRefreshing => IsLoading && Items.Count > 0;
+    public bool ShowBlockingFault => IsFaulted && Items.Count == 0;
+    public bool HasOperationNotice => !string.IsNullOrWhiteSpace(OperationNotice);
+    public bool IsOperationNoticeError => HasOperationNotice && OperationNoticeKind == DriveNoticeKind.Error;
     public bool CanUpload => IsAuthenticated && !IsLoading;
     public bool CanDownload => IsAuthenticated && !IsLoading && SelectedItem?.Model.IsDirectory == false;
+    public bool CanActivateSelected => IsAuthenticated && !IsLoading && SelectedItem is not null;
+    public bool CanGoBack => _backStack.Count > 0;
     public string AccountDisplayName => Account?.DisplayName ?? "未登录";
     public string QuotaText => Account is null ? "登录后显示容量" : $"{ByteSize.Format(Account.UsedBytes)} / {ByteSize.Format(Account.TotalBytes)}";
     public double QuotaPercent => Account is null || Account.TotalBytes <= 0 ? 0 : Math.Clamp(Account.UsedBytes * 100d / Account.TotalBytes, 0, 100);
-    public string SortText => SortField switch { RemoteSortField.Name => "名称", RemoteSortField.Time => "时间", _ => "大小" };
+    public string SortText => SortField switch { RemoteSortField.Name => "名称", RemoteSortField.Time => "修改时间", _ => "大小" };
     public string SortDirectionText => SortDescending ? "降序" : "升序";
+    public string NameSortIndicator => SortField == RemoteSortField.Name ? (SortDescending ? " ↓" : " ↑") : string.Empty;
+    public string SizeSortIndicator => SortField == RemoteSortField.Size ? (SortDescending ? " ↓" : " ↑") : string.Empty;
+    public string TimeSortIndicator => SortField == RemoteSortField.Time ? (SortDescending ? " ↓" : " ↑") : string.Empty;
+    public string PageText => $"第 {Start / Math.Max(1, Limit) + 1} 页 · 本页 {Items.Count} 项";
+    public string SelectionText => SelectedItem is null ? "未选择项目" : $"已选择：{SelectedItem.Name}";
+    public string PrimaryActionText => SelectedItem?.Model.IsDirectory == true ? "打开文件夹" : "下载";
 
     public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand RetryLoadCommand { get; }
     public IAsyncRelayCommand LoginCommand { get; }
     public IAsyncRelayCommand LogoutCommand { get; }
     public IAsyncRelayCommand GoUpCommand { get; }
+    public IAsyncRelayCommand GoBackCommand { get; }
+    public IAsyncRelayCommand ActivateSelectedCommand { get; }
     public IAsyncRelayCommand OpenSelectedCommand { get; }
     public IAsyncRelayCommand NextPageCommand { get; }
     public IAsyncRelayCommand PreviousPageCommand { get; }
     public IAsyncRelayCommand<RemotePath> NavigateBreadcrumbCommand { get; }
-    public IRelayCommand CycleSortCommand { get; }
-    public IRelayCommand ToggleSortDirectionCommand { get; }
+    public IAsyncRelayCommand<RemoteSortField> SortCommand { get; }
+    public IAsyncRelayCommand CycleSortCommand { get; }
+    public IAsyncRelayCommand ToggleSortDirectionCommand { get; }
     public IAsyncRelayCommand UploadCommand { get; }
     public IAsyncRelayCommand DownloadCommand { get; }
+    public IAsyncRelayCommand CopySelectedPathCommand { get; }
+    public IRelayCommand ClearSelectionCommand { get; }
+    public IRelayCommand DismissNoticeCommand { get; }
 
     public async ValueTask InitializeAsync(DocumentActivation activation, CancellationToken cancellationToken)
     {
@@ -157,17 +191,24 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             PresentationChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        if (IsAuthenticated) await LoadAsync(CurrentPath, 0, cancellationToken).ConfigureAwait(false);
+        if (IsAuthenticated) await LoadAsync(CurrentPath, 0, DriveNavigationMode.Replace, cancellationToken).ConfigureAwait(false);
         else _dispatcher.Post(() => SetState(DriveBrowserState.AuthenticationRequired, "请先登录百度网盘。"));
     }
 
-    public Task NavigateAsync(RemotePath path, CancellationToken cancellationToken = default) => LoadAsync(path, 0, cancellationToken);
+    public Task NavigateAsync(RemotePath path, CancellationToken cancellationToken = default) =>
+        LoadAsync(path, 0, DriveNavigationMode.PushHistory, cancellationToken);
 
     partial void OnSelectedItemChanged(RemoteItemRowViewModel? value)
     {
-        OpenSelectedCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(CanActivateSelected));
+        OnPropertyChanged(nameof(SelectionText));
+        OnPropertyChanged(nameof(PrimaryActionText));
+        ActivateSelectedCommand.NotifyCanExecuteChanged();
+        OpenSelectedCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
+        CopySelectedPathCommand.NotifyCanExecuteChanged();
+        ClearSelectionCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnStateChanged(DriveBrowserState value)
@@ -176,36 +217,79 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(IsFaulted));
         OnPropertyChanged(nameof(IsAuthenticationRequired));
-        NotifyCommands();
+        OnPropertyChanged(nameof(IsBlockingLoading));
+        OnPropertyChanged(nameof(IsRefreshing));
+        OnPropertyChanged(nameof(ShowBlockingFault));
         OnPropertyChanged(nameof(CanUpload));
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(CanActivateSelected));
+        NotifyCommands();
     }
+
+    partial void OnOperationNoticeChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasOperationNotice));
+        OnPropertyChanged(nameof(IsOperationNoticeError));
+        DismissNoticeCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnOperationNoticeKindChanged(DriveNoticeKind value) => OnPropertyChanged(nameof(IsOperationNoticeError));
 
     private bool CanLoad() => IsAuthenticated && !IsLoading;
-    private Task RefreshAsync() => LoadAsync(CurrentPath, Start, CancellationToken.None);
-    private Task GoUpAsync() => CurrentPath.Parent is { } parent ? LoadAsync(parent, 0, CancellationToken.None) : Task.CompletedTask;
-    private Task OpenSelectedAsync() => SelectedItem?.Model is { IsDirectory: true } item ? LoadAsync(item.Path, 0, CancellationToken.None) : Task.CompletedTask;
-    private Task NextPageAsync() => LoadAsync(CurrentPath, Start + Limit, CancellationToken.None);
-    private Task PreviousPageAsync() => LoadAsync(CurrentPath, Math.Max(0, Start - Limit), CancellationToken.None);
-    private Task NavigateBreadcrumbAsync(RemotePath? path) => path is null ? Task.CompletedTask : LoadAsync(path, 0, CancellationToken.None);
+    private Task RefreshAsync() => LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None);
+    private Task GoUpAsync() => CurrentPath.Parent is { } parent ? LoadAsync(parent, 0, DriveNavigationMode.PushHistory, CancellationToken.None) : Task.CompletedTask;
+    private Task OpenSelectedFolderAsync() => SelectedItem?.Model is { IsDirectory: true } item ? LoadAsync(item.Path, 0, DriveNavigationMode.PushHistory, CancellationToken.None) : Task.CompletedTask;
+    private Task NextPageAsync() => LoadAsync(CurrentPath, Start + Limit, DriveNavigationMode.Replace, CancellationToken.None);
+    private Task PreviousPageAsync() => LoadAsync(CurrentPath, Math.Max(0, Start - Limit), DriveNavigationMode.Replace, CancellationToken.None);
+    private Task NavigateBreadcrumbAsync(RemotePath? path) => path is null ? Task.CompletedTask : LoadAsync(path, 0, DriveNavigationMode.PushHistory, CancellationToken.None);
 
-    private void CycleSort()
+    private Task GoBackAsync()
     {
-        SortField = SortField switch { RemoteSortField.Name => RemoteSortField.Time, RemoteSortField.Time => RemoteSortField.Size, _ => RemoteSortField.Name };
-        OnPropertyChanged(nameof(SortText));
+        if (_backStack.Count == 0) return Task.CompletedTask;
+        var target = _backStack[^1];
+        return LoadAsync(target.Path, target.Start, DriveNavigationMode.Back, CancellationToken.None);
     }
 
-    private void ToggleSortDirection()
+    private async Task ActivateSelectedAsync()
+    {
+        if (SelectedItem?.Model.IsDirectory == true) await OpenSelectedFolderAsync().ConfigureAwait(false);
+        else await DownloadAsync().ConfigureAwait(false);
+    }
+
+    private async Task SortAsync(RemoteSortField field)
+    {
+        if (field == SortField) SortDescending = !SortDescending;
+        else { SortField = field; SortDescending = field != RemoteSortField.Name; }
+        NotifySortProjection();
+        await LoadAsync(CurrentPath, 0, DriveNavigationMode.Replace, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private Task CycleSortAsync()
+    {
+        var next = SortField switch { RemoteSortField.Name => RemoteSortField.Time, RemoteSortField.Time => RemoteSortField.Size, _ => RemoteSortField.Name };
+        SortField = next;
+        SortDescending = next != RemoteSortField.Name;
+        NotifySortProjection();
+        return LoadAsync(CurrentPath, 0, DriveNavigationMode.Replace, CancellationToken.None);
+    }
+
+    private Task ToggleSortDirectionAsync()
     {
         SortDescending = !SortDescending;
-        OnPropertyChanged(nameof(SortDirectionText));
+        NotifySortProjection();
+        return LoadAsync(CurrentPath, 0, DriveNavigationMode.Replace, CancellationToken.None);
     }
 
-    private async Task LoginAsync()
+    private void NotifySortProjection()
     {
-        // 登录窗口只负责完成认证。账号从未登录变为已登录后的目录刷新统一由 OnAccountChanged 驱动，
-        // 避免“会话已经认证，但账号投影仍在 UI Dispatcher 排队”时用旧 IsAuthenticated 提前返回。
-        await _loginDialog.ShowAsync(_lifetime.ClosingToken);
+        OnPropertyChanged(nameof(SortText));
+        OnPropertyChanged(nameof(SortDirectionText));
+        OnPropertyChanged(nameof(NameSortIndicator));
+        OnPropertyChanged(nameof(SizeSortIndicator));
+        OnPropertyChanged(nameof(TimeSortIndicator));
     }
+
+    private Task LoginAsync() => _loginDialog.ShowAsync(_lifetime.ClosingToken);
 
     private async Task LogoutAsync()
     {
@@ -220,12 +304,12 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             var localPath = await _filePicker.PickSingleFileAsync(_lifetime.ClosingToken).ConfigureAwait(false);
             if (localPath is null || _lifetime.IsClosing) return;
             await _uploadSubmission.SubmitAsync(localPath, CurrentPath, _lifetime.ClosingToken).ConfigureAwait(false);
-            _dispatcher.Post(() => StatusMessage = "已提交上传任务，可在传输中心查看进度。");
+            _dispatcher.Post(() => SetNotice("已加入上传队列，可在传输中心查看进度。", DriveNoticeKind.Information));
         }
         catch (OperationCanceledException) when (_lifetime.IsClosing) { }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
+            _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
         }
     }
 
@@ -238,35 +322,50 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             var localPath = await _saveFilePicker.PickSavePathAsync(remoteFile.Name, _lifetime.ClosingToken).ConfigureAwait(false);
             if (localPath is null || _lifetime.IsClosing) return;
             await _downloadSubmission.SubmitAsync(remoteFile, localPath, _lifetime.ClosingToken).ConfigureAwait(false);
-            _dispatcher.Post(() => StatusMessage = "已提交下载任务，可在传输中心查看进度。");
+            _dispatcher.Post(() => SetNotice("已加入下载队列，可在传输中心查看进度。", DriveNoticeKind.Information));
         }
         catch (OperationCanceledException) when (_lifetime.IsClosing) { }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
+            _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
         }
     }
 
-    private async Task LoadAsync(RemotePath path, int start, CancellationToken callerCancellation)
+    private async Task CopySelectedPathAsync()
+    {
+        var path = SelectedItem?.Model.Path.Value;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var copied = await _clipboard.TryCopyAsync(path, _lifetime.ClosingToken).ConfigureAwait(false);
+            _dispatcher.Post(() => SetNotice(copied ? "网盘路径已复制。" : "当前环境无法使用剪贴板。", copied ? DriveNoticeKind.Information : DriveNoticeKind.Error));
+        }
+        catch (OperationCanceledException) when (_lifetime.IsClosing) { }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
+        }
+    }
+
+    private async Task LoadAsync(RemotePath path, int start, DriveNavigationMode navigationMode, CancellationToken callerCancellation)
     {
         if (!IsAuthenticated || _disposed || _lifetime.IsClosing) return;
         CancelCurrentLoad();
         var generation = Interlocked.Increment(ref _loadGeneration);
+        var previous = new DriveLocation(CurrentPath, Start);
+        var expectedBackTarget = navigationMode == DriveNavigationMode.Back && _backStack.Count > 0 ? _backStack[^1] : null;
         _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(callerCancellation, _lifetime.ClosingToken);
         var token = _loadCancellation.Token;
-        // 网络请求可以在任意线程执行，但 ObservableProperty、ObservableCollection 与命令通知都属于 UI 状态。
-        // 先投递 Loading，再由完成/失败分支投递最终状态；同一 Dispatcher 队列可保持它们的先后顺序。
         _dispatcher.Post(() => SetState(DriveBrowserState.Loading, $"正在加载 {path.Value}"));
         try
         {
             var page = await _accountSession.ExecuteAsync(
-                (accessToken, operationToken) => _remoteFileApi.ListAsync(
-                    accessToken, path, start, Limit, SortField, SortDescending, operationToken),
+                (accessToken, operationToken) => _remoteFileApi.ListAsync(accessToken, path, start, Limit, SortField, SortDescending, operationToken),
                 replayAllowed: true,
                 token).ConfigureAwait(false);
 
             if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested || _lifetime.IsClosing) return;
-            _dispatcher.Post(() => ApplyPage(path, page));
+            _dispatcher.Post(() => ApplyPage(path, page, navigationMode, previous, expectedBackTarget));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException)
@@ -276,9 +375,15 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         }
     }
 
-    private void ApplyPage(RemotePath path, RemotePage page)
+    private void ApplyPage(RemotePath path, RemotePage page, DriveNavigationMode navigationMode, DriveLocation previous, DriveLocation? expectedBackTarget)
     {
         if (_disposed || _lifetime.IsClosing) return;
+
+        // 历史只在网络结果成功并即将成为可见页面时提交。请求失败、取消和迟到结果都不会改变栈，
+        // 因而“后退”始终指向用户确实看见过的页面，而不是曾经尝试访问的地址。
+        if (navigationMode == DriveNavigationMode.PushHistory && (previous.Path != path || previous.Start != page.Start)) _backStack.Add(previous);
+        else if (navigationMode == DriveNavigationMode.Back && expectedBackTarget is not null && _backStack.Count > 0 && _backStack[^1] == expectedBackTarget) _backStack.RemoveAt(_backStack.Count - 1);
+
         CurrentPath = path;
         Start = page.Start;
         HasNextPage = page.HasMore;
@@ -286,7 +391,12 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _items.Clear();
         foreach (var item in page.Items) _items.Add(new RemoteItemRowViewModel(item));
         Breadcrumbs = CreateBreadcrumbs(path);
-        SetState(_items.Count == 0 ? DriveBrowserState.Empty : DriveBrowserState.Ready, _items.Count == 0 ? "当前目录为空。" : $"已加载 {_items.Count} 项。" );
+        SetState(_items.Count == 0 ? DriveBrowserState.Empty : DriveBrowserState.Ready, _items.Count == 0 ? "当前目录为空。" : $"已加载 {_items.Count} 项。");
+        OnPropertyChanged(nameof(PageText));
+        OnPropertyChanged(nameof(IsBlockingLoading));
+        OnPropertyChanged(nameof(IsRefreshing));
+        OnPropertyChanged(nameof(ShowBlockingFault));
+        OnPropertyChanged(nameof(CanGoBack));
         NotifyCommands();
     }
 
@@ -302,12 +412,10 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         return result;
     }
 
-    private void OnAccountChanged(object? sender, AccountSessionSnapshot snapshot) =>
-        _dispatcher.Post(() => ApplyAccountSnapshotAndRefresh(snapshot));
+    private void OnAccountChanged(object? sender, AccountSessionSnapshot snapshot) => _dispatcher.Post(() => ApplyAccountSnapshotAndRefresh(snapshot));
 
     private void OnRemoteDirectoryChanged(object? sender, RemoteDirectoryChanged change)
     {
-        // 只让路径完全匹配的 Document 刷新；其他标签页保留自己的分页、选择和请求代际。
         if (_disposed || change.Directory != CurrentPath) return;
         _dispatcher.Post(() =>
         {
@@ -327,8 +435,16 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         if (snapshot.Account is null)
         {
             _items.Clear();
+            _backStack.Clear();
+            CurrentPath = RemotePath.Root;
+            Start = 0;
+            HasNextPage = false;
+            Breadcrumbs = [new("根目录", RemotePath.Root)];
             SelectedItem = null;
+            ClearNotice();
             SetState(DriveBrowserState.AuthenticationRequired, snapshot.SafeMessage ?? "请先登录百度网盘。");
+            OnPropertyChanged(nameof(PageText));
+            OnPropertyChanged(nameof(CanGoBack));
         }
     }
 
@@ -336,27 +452,30 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     {
         var wasAuthenticated = IsAuthenticated;
         ApplyAccountSnapshot(snapshot);
-
-        // Changed 可能来自登录轮询、启动恢复或未来的账号切换。只在“未登录 → 已登录”的边沿刷新一次，
-        // 后续同账号状态通知不会重复请求；退出仍由 ApplyAccountSnapshot 清空列表并显示登录入口。
-        if (!wasAuthenticated && IsAuthenticated && !_lifetime.IsClosing && CanLoad())
-        {
-            RefreshCommand.Execute(null);
-        }
+        if (!wasAuthenticated && IsAuthenticated && !_lifetime.IsClosing && CanLoad()) RefreshCommand.Execute(null);
     }
 
     private void SetState(DriveBrowserState state, string message) { State = state; StatusMessage = message; }
+    private void SetNotice(string message, DriveNoticeKind kind) { OperationNoticeKind = kind; OperationNotice = message; }
+    private void ClearNotice() => OperationNotice = null;
 
     private void NotifyCommands()
     {
         RefreshCommand.NotifyCanExecuteChanged();
+        RetryLoadCommand.NotifyCanExecuteChanged();
         GoUpCommand.NotifyCanExecuteChanged();
+        GoBackCommand.NotifyCanExecuteChanged();
+        ActivateSelectedCommand.NotifyCanExecuteChanged();
         OpenSelectedCommand.NotifyCanExecuteChanged();
         NextPageCommand.NotifyCanExecuteChanged();
         PreviousPageCommand.NotifyCanExecuteChanged();
         NavigateBreadcrumbCommand.NotifyCanExecuteChanged();
+        SortCommand.NotifyCanExecuteChanged();
+        CycleSortCommand.NotifyCanExecuteChanged();
+        ToggleSortDirectionCommand.NotifyCanExecuteChanged();
         UploadCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
+        CopySelectedPathCommand.NotifyCanExecuteChanged();
     }
 
     private void CancelCurrentLoad()
@@ -373,6 +492,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _disposed = true;
         _accountSession.Changed -= OnAccountChanged;
         _directoryChanges.Changed -= OnRemoteDirectoryChanged;
+        _backStack.Clear();
         CancelCurrentLoad();
+    }
+
+    private sealed class UnavailableClipboardService : IClipboardService
+    {
+        public static readonly UnavailableClipboardService Instance = new();
+        public Task<bool> TryCopyAsync(string text, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }

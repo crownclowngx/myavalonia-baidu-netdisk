@@ -4,93 +4,136 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:BaiduDiskPlugin.Features.DriveBrowser"
-    x:DataType="vm:BaiduDriveDocument">
+    xmlns:domain="using:BaiduDiskPlugin.Domain.RemoteFiles"
+    x:DataType="vm:BaiduDriveDocument"
+    KeyDown="OnRootKeyDown">
   <UserControl.Styles>
     <StyleInclude Source="avares://BaiduDiskPlugin.Plugin/Features/DriveBrowser/BaiduDriveStyles.axaml" />
   </UserControl.Styles>
+
   <Border Classes="drive-content">
-    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
-      <Border Grid.Row="0" Classes="drive-header">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Spacing="2">
-            <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
-            <TextBlock Classes="drive-caption" Text="浏览应用目录并将文件传输交给后台传输中心。" />
-          </StackPanel>
-          <Border Grid.Column="1" Classes="drive-panel" MinWidth="180" AutomationProperties.Name="账号与网盘容量">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
-              <TextBlock Grid.Row="0" Text="{Binding AccountDisplayName}" FontWeight="SemiBold" />
-              <Button Grid.Row="0" Grid.Column="1" Classes="drive-button" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding !IsAuthenticated}" />
-              <Button Grid.Row="0" Grid.Column="1" Classes="drive-button" Content="退出" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" />
-              <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding QuotaPercent}" />
-              <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="drive-caption" Text="{Binding QuotaText}" />
-            </Grid>
-          </Border>
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="9">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
+          <TextBlock Classes="drive-caption" Text="浏览应用目录并把上传与下载交给后台传输中心。" />
+        </StackPanel>
+        <Border Grid.Column="1" Classes="drive-account" MinWidth="210" AutomationProperties.Name="账号与网盘容量">
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding AccountDisplayName}" FontWeight="SemiBold" />
+              <TextBlock Classes="drive-caption" Text="{Binding QuotaText}" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Grid.Column="1" Grid.RowSpan="2" Classes="drive-button compact" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding !IsAuthenticated}" />
+            <Button Grid.Column="1" Grid.RowSpan="2" Classes="drive-button compact" Content="退出" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" />
+            <ProgressBar Grid.Row="1" Height="3" Minimum="0" Maximum="100" Value="{Binding QuotaPercent}" />
+          </Grid>
+        </Border>
+      </Grid>
+
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Button Classes="drive-button compact" Content="←" Command="{Binding GoBackCommand}" ToolTip.Tip="后退（Alt+Left）" AutomationProperties.Name="后退" />
+          <Button Classes="drive-button compact" Content="↑" Command="{Binding GoUpCommand}" ToolTip.Tip="上级目录（Alt+Up）" AutomationProperties.Name="上级目录" />
+          <Button Classes="drive-button compact" Content="刷新" Command="{Binding RefreshCommand}" ToolTip.Tip="刷新当前目录（F5）" />
+        </StackPanel>
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BreadcrumbItem">
+              <StackPanel Orientation="Horizontal">
+                <Button Classes="drive-crumb" Content="{Binding DisplayName}" Command="{Binding #Root.DataContext.NavigateBreadcrumbCommand}" CommandParameter="{Binding Path}" />
+                <TextBlock Margin="3,0" VerticalAlignment="Center" Text="/" Opacity="0.45" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+          <Button Classes="drive-button primary" Content="上传文件" Command="{Binding UploadCommand}" IsEnabled="{Binding CanUpload}" AutomationProperties.Name="选择并上传文件" />
+          <Button Classes="drive-button" Content="{Binding PrimaryActionText}" Command="{Binding ActivateSelectedCommand}" IsEnabled="{Binding CanActivateSelected}" AutomationProperties.Name="打开或下载所选项目" />
+        </StackPanel>
+      </Grid>
+
+      <Border Grid.Row="2" Classes="drive-notice" Classes.error="{Binding IsOperationNoticeError}" IsVisible="{Binding HasOperationNotice}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="{Binding OperationNotice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="drive-button compact" Content="关闭" Command="{Binding DismissNoticeCommand}" />
         </Grid>
       </Border>
 
-      <WrapPanel Grid.Row="1" Orientation="Horizontal">
-        <Button Classes="drive-button" Margin="0,0,6,0" Content="上级" Command="{Binding GoUpCommand}" />
-        <Button Classes="drive-button" Margin="0,0,6,0" Content="刷新" Command="{Binding RefreshCommand}" />
-        <Button Classes="drive-button" Margin="0,0,6,0" Content="{Binding SortText}" Command="{Binding CycleSortCommand}" />
-        <Button Classes="drive-button" Content="{Binding SortDirectionText}" Command="{Binding ToggleSortDirectionCommand}" />
-        <Button Classes="drive-button" Margin="12,0,6,0" Content="上传文件" Command="{Binding UploadCommand}" IsEnabled="{Binding CanUpload}" AutomationProperties.Name="选择并上传文件" />
-        <Button Classes="drive-button" Content="下载" Command="{Binding DownloadCommand}" IsEnabled="{Binding CanDownload}" AutomationProperties.Name="下载所选文件" />
-      </WrapPanel>
+      <ProgressBar Grid.Row="3" Height="3" IsIndeterminate="True" IsVisible="{Binding IsRefreshing}" AutomationProperties.Name="正在刷新当前目录" />
 
-      <ItemsControl Grid.Row="2" ItemsSource="{Binding Breadcrumbs}">
-        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:BreadcrumbItem">
-            <StackPanel Orientation="Horizontal">
-              <Button Classes="drive-crumb"
-                      Content="{Binding DisplayName}"
-                      Command="{Binding #Root.DataContext.NavigateBreadcrumbCommand}"
-                      CommandParameter="{Binding Path}" />
-              <TextBlock Margin="3,0" VerticalAlignment="Center" Text="/" Opacity="0.5" />
-            </StackPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-
-      <Border Grid.Row="3" Classes="drive-panel" MinHeight="260">
+      <Border Grid.Row="4" Classes="drive-panel" MinHeight="280">
         <Grid RowDefinitions="Auto,*">
-          <Grid ColumnDefinitions="*,110,150,90" Margin="8,0,8,6">
-            <TextBlock FontWeight="SemiBold" Text="名称" />
-            <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="大小" />
-            <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="修改时间" />
-            <TextBlock Grid.Column="3" FontWeight="SemiBold" Text="类型" />
+          <Grid ColumnDefinitions="34,*,110,150,86" Margin="8,0,8,6">
+            <TextBlock />
+            <Button Grid.Column="1" Classes="drive-sort" Command="{Binding SortCommand}" CommandParameter="{x:Static domain:RemoteSortField.Name}" AutomationProperties.Name="按名称排序">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="名称" /><TextBlock Text="{Binding NameSortIndicator}" /></StackPanel>
+            </Button>
+            <Button Grid.Column="2" Classes="drive-sort" Command="{Binding SortCommand}" CommandParameter="{x:Static domain:RemoteSortField.Size}" AutomationProperties.Name="按大小排序">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="大小" /><TextBlock Text="{Binding SizeSortIndicator}" /></StackPanel>
+            </Button>
+            <Button Grid.Column="3" Classes="drive-sort" Command="{Binding SortCommand}" CommandParameter="{x:Static domain:RemoteSortField.Time}" AutomationProperties.Name="按修改时间排序">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="修改时间" /><TextBlock Text="{Binding TimeSortIndicator}" /></StackPanel>
+            </Button>
+            <TextBlock Grid.Column="4" FontWeight="SemiBold" Text="类型" VerticalAlignment="Center" />
           </Grid>
+
           <Grid Grid.Row="1">
-            <ListBox Classes="drive-list" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}" AutomationProperties.Name="百度网盘文件列表">
+            <ListBox x:Name="FileList" Classes="drive-list" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}" DoubleTapped="OnFileListDoubleTapped" AutomationProperties.Name="百度网盘文件列表">
               <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:RemoteItemRowViewModel">
-                  <Grid ColumnDefinitions="*,110,150,90">
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" />
-                    <TextBlock Grid.Column="2" Text="{Binding ModifiedText}" />
-                    <TextBlock Grid.Column="3" Text="{Binding TypeText}" />
+                  <Grid ColumnDefinitions="34,*,110,150,86" ToolTip.Tip="{Binding Model.Path.Value}" AutomationProperties.Name="{Binding AutomationName}">
+                    <Path Width="16" Height="14" Stretch="Uniform" Fill="{DynamicResource SystemControlForegroundBaseMediumBrush}" Data="M1,3 L7,3 L9,5 L15,5 L15,13 L1,13 Z" IsVisible="{Binding Model.IsDirectory}" />
+                    <Path Width="13" Height="16" Stretch="Uniform" Fill="{DynamicResource SystemControlForegroundBaseMediumBrush}" Data="M2,1 L9,1 L13,5 L13,15 L2,15 Z M9,1 L9,5 L13,5" IsVisible="{Binding !Model.IsDirectory}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding TypeText}" VerticalAlignment="Center" />
+                    <Grid.ContextMenu>
+                      <ContextMenu DataContext="{Binding #Root.DataContext}">
+                        <MenuItem Header="打开 / 下载" Command="{Binding ActivateSelectedCommand}" />
+                        <MenuItem Header="复制网盘路径" Command="{Binding CopySelectedPathCommand}" />
+                      </ContextMenu>
+                    </Grid.ContextMenu>
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsVisible="{Binding IsAuthenticationRequired}">
-              <TextBlock Text="需要登录" FontWeight="SemiBold" HorizontalAlignment="Center" />
-              <Button Classes="drive-button" Content="登录百度网盘" Command="{Binding LoginCommand}" />
+              <TextBlock Text="需要登录后才能浏览网盘" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <Button Classes="drive-button primary" Content="登录百度网盘" Command="{Binding LoginCommand}" />
             </StackPanel>
-            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="当前目录为空" IsVisible="{Binding IsEmpty}" />
-            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="{Binding StatusMessage}" IsVisible="{Binding IsFaulted}" TextWrapping="Wrap" />
-            <ProgressBar VerticalAlignment="Top" Height="3" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsVisible="{Binding IsEmpty}">
+              <TextBlock Text="当前目录为空" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <Button Classes="drive-button" Content="上传文件" Command="{Binding UploadCommand}" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Spacing="8" IsVisible="{Binding ShowBlockingFault}">
+              <TextBlock Text="目录加载失败" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" HorizontalAlignment="Center" />
+              <Button Classes="drive-button" Content="重试" Command="{Binding RetryLoadCommand}" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsVisible="{Binding IsBlockingLoading}">
+              <ProgressBar Width="180" IsIndeterminate="True" />
+              <TextBlock Text="{Binding StatusMessage}" Classes="drive-caption" />
+            </StackPanel>
           </Grid>
         </Grid>
       </Border>
 
-      <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBlock VerticalAlignment="Center" Classes="drive-caption" Text="{Binding StatusMessage}" />
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-          <Button Classes="drive-button" Content="上一页" Command="{Binding PreviousPageCommand}" />
-          <Button Classes="drive-button" Content="打开目录" Command="{Binding OpenSelectedCommand}" />
-          <Button Classes="drive-button" Content="下一页" Command="{Binding NextPageCommand}" />
+      <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Classes="drive-caption" Text="{Binding SelectionText}" />
+          <TextBlock Classes="drive-caption" Text="·" />
+          <TextBlock Classes="drive-caption" Text="{Binding StatusMessage}" />
+          <Button Classes="drive-link" Content="重试" Command="{Binding RetryLoadCommand}" IsVisible="{Binding IsFaulted}" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="drive-caption" Text="{Binding PageText}" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+          <Button Classes="drive-button compact" Content="上一页" Command="{Binding PreviousPageCommand}" />
+          <Button Classes="drive-button compact" Content="下一页" Command="{Binding NextPageCommand}" />
         </StackPanel>
       </Grid>
     </Grid>

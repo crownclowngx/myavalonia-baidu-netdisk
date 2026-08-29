@@ -15,6 +15,7 @@ internal sealed class BaiduTransferCoordinator(
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _persistGate = new(1, 1);
+    private readonly SemaphoreSlim _userOperationGate = new(1, 1);
     private readonly Dictionary<Guid, TransferTaskRecord> _tasks = [];
     private readonly Dictionary<Guid, CancellationTokenSource> _active = [];
     private readonly IReadOnlyDictionary<TransferDirection, ITransferTaskExecutor> _executors =
@@ -148,6 +149,185 @@ internal sealed class BaiduTransferCoordinator(
         Queue(queued);
     }
 
+    public async Task RemoveTerminalAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        await _userOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        TransferTaskRecord removed;
+        try
+        {
+            lock (_gate)
+            {
+                removed = GetTaskLocked(taskId);
+                if (!IsTerminal(removed.Status))
+                    throw new InvalidOperationException("活动任务不能清空，请先取消任务并等待状态稳定。");
+                _tasks.Remove(taskId);
+            }
+
+            try
+            {
+                await PersistAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 终态任务不会再被 worker 修改，因此落盘失败时可以安全放回原记录。
+                // 先恢复内存事实再向上抛错，避免界面显示“删除失败”但刷新后记录已经消失。
+                lock (_gate) _tasks.TryAdd(removed.Id, removed);
+                throw;
+            }
+            Publish();
+        }
+        finally
+        {
+            _userOperationGate.Release();
+        }
+    }
+
+    public async Task<TransferBatchResult> ClearTerminalAsync(TransferHistoryScope scope, CancellationToken cancellationToken)
+    {
+        await _userOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        TransferTaskRecord[] removed;
+        try
+        {
+            lock (_gate)
+            {
+                removed = _tasks.Values.Where(task => MatchesHistoryScope(task.Status, scope)).ToArray();
+                foreach (var task in removed) _tasks.Remove(task.Id);
+            }
+
+            if (removed.Length == 0) return new TransferBatchResult(0, 0, 0, 0, "没有可清理的记录。");
+            try
+            {
+                // 批量清理只做一次持久化和一次发布，既减少磁盘写入，也避免列表逐行跳动。
+                await PersistAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                lock (_gate)
+                {
+                    foreach (var task in removed) _tasks.TryAdd(task.Id, task);
+                }
+                throw;
+            }
+            Publish();
+            return new TransferBatchResult(removed.Length, removed.Length, 0, 0);
+        }
+        finally
+        {
+            _userOperationGate.Release();
+        }
+    }
+
+    public async Task<TransferBatchResult> CancelAllAsync(CancellationToken cancellationToken)
+    {
+        await _userOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var cancellations = new List<CancellationTokenSource>();
+            var requested = 0;
+            var succeeded = 0;
+            lock (_gate)
+            {
+                foreach (var (id, task) in _tasks.ToArray())
+                {
+                    if (!CanCancel(task.Status)) continue;
+                    requested++;
+                    TransferTaskStateMachine.Ensure(task.Status, TransferTaskStatus.Cancelling);
+                    var cancelling = task with
+                    {
+                        Status = TransferTaskStatus.Cancelling,
+                        UpdatedAt = clock.UtcNow,
+                        BytesPerSecond = 0
+                    };
+                    if (_active.TryGetValue(id, out var active))
+                    {
+                        _tasks[id] = cancelling;
+                        cancellations.Add(active);
+                    }
+                    else
+                    {
+                        // 排队和等待登录的任务没有执行器 CTS，可以在同一原子操作内直接稳定为 Interrupted。
+                        TransferTaskStateMachine.Ensure(TransferTaskStatus.Cancelling, TransferTaskStatus.Interrupted);
+                        _tasks[id] = cancelling with
+                        {
+                            Status = TransferTaskStatus.Interrupted,
+                            SafeError = "任务已取消。",
+                            UpdatedAt = clock.UtcNow
+                        };
+                    }
+                    succeeded++;
+                }
+            }
+
+            foreach (var active in cancellations.Distinct()) active.Cancel();
+            if (requested == 0) return new TransferBatchResult(0, 0, 0, 0, "当前没有可取消的任务。");
+            await PersistAsync(cancellationToken).ConfigureAwait(false);
+            Publish();
+            return new TransferBatchResult(requested, succeeded, requested - succeeded, 0);
+        }
+        finally
+        {
+            _userOperationGate.Release();
+        }
+    }
+
+    public async Task<TransferBatchResult> RetryAllAsync(CancellationToken cancellationToken)
+    {
+        await _userOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            TransferTaskRecord[] queued;
+            var retryableCount = 0;
+            var skipped = 0;
+            var account = accountSession.Snapshot.Account;
+            lock (_gate)
+            {
+                var result = new List<TransferTaskRecord>();
+                foreach (var (id, task) in _tasks.ToArray())
+                {
+                    if (!CanRetry(task.Status)) continue;
+                    retryableCount++;
+                    if (account is null || !string.Equals(account.AccountId, task.AccountId, StringComparison.Ordinal))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    TransferTaskStateMachine.Ensure(task.Status, TransferTaskStatus.Queued);
+                    var retried = task with
+                    {
+                        AccountGeneration = account.Generation,
+                        Status = TransferTaskStatus.Queued,
+                        TransferredBytes = 0,
+                        BytesPerSecond = 0,
+                        Attempt = task.Attempt + 1,
+                        ErrorCategory = null,
+                        SafeError = null,
+                        UpdatedAt = clock.UtcNow
+                    };
+                    _tasks[id] = retried;
+                    result.Add(retried);
+                }
+                queued = result.ToArray();
+            }
+
+            if (retryableCount == 0) return new TransferBatchResult(0, 0, 0, 0, "当前没有可重试的任务。");
+            if (queued.Length == 0)
+                return new TransferBatchResult(retryableCount, 0, skipped, 0, account is null
+                    ? "请先登录后再重试任务。"
+                    : "可重试任务不属于当前账号，请切换账号或重新提交。");
+
+            await PersistAsync(cancellationToken).ConfigureAwait(false);
+            Publish();
+            foreach (var task in queued) Queue(task);
+            return new TransferBatchResult(retryableCount, queued.Length, skipped, 0,
+                skipped == 0 ? null : $"已跳过 {skipped} 个不属于当前账号的任务。");
+        }
+        finally
+        {
+            _userOperationGate.Release();
+        }
+    }
+
     private async Task WorkerAsync(TransferDirection direction, ChannelReader<Guid> reader, CancellationToken runtimeToken)
     {
         try
@@ -260,6 +440,22 @@ internal sealed class BaiduTransferCoordinator(
         : throw new KeyNotFoundException("未找到传输任务。");
 
     private TransferTaskRecord[] OrderedSnapshot() => _tasks.Values.OrderByDescending(task => task.CreatedAt).ToArray();
+
+    private static bool IsTerminal(TransferTaskStatus status) =>
+        status is TransferTaskStatus.Completed or TransferTaskStatus.Failed or TransferTaskStatus.Interrupted;
+
+    private static bool CanCancel(TransferTaskStatus status) =>
+        status is TransferTaskStatus.Queued or TransferTaskStatus.Running or TransferTaskStatus.WaitingForAuthentication;
+
+    private static bool CanRetry(TransferTaskStatus status) =>
+        status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted;
+
+    private static bool MatchesHistoryScope(TransferTaskStatus status, TransferHistoryScope scope) => scope switch
+    {
+        TransferHistoryScope.Completed => status == TransferTaskStatus.Completed,
+        TransferHistoryScope.Problems => status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted,
+        _ => throw new ArgumentOutOfRangeException(nameof(scope), scope, null)
+    };
 
     private void TrimHistoryLocked()
     {
