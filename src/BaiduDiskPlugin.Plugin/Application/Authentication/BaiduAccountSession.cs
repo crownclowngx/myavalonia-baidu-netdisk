@@ -54,6 +54,44 @@ internal sealed class BaiduAccountSession(
         Publish(new AccountSessionSnapshot(AccountSessionState.SignedOut, settings, null, null));
     }
 
+    public async Task TryRestoreAccountAsync(CancellationToken cancellationToken)
+    {
+        BaiduCredentialEnvelope? credentials;
+        BaiduApplicationSettings? settings;
+        lock (_stateGate)
+        {
+            credentials = _credentials;
+            settings = _snapshot.Settings;
+        }
+
+        if (credentials?.Tokens is null || settings is null) return;
+        try
+        {
+            var account = await ExecuteAsync(
+                (token, tokenCancellation) => accountApi.GetAccountAsync(token, tokenCancellation),
+                replayAllowed: true,
+                cancellationToken).ConfigureAwait(false);
+            var quota = await ExecuteAsync(
+                (token, tokenCancellation) => accountApi.GetQuotaAsync(token, tokenCancellation),
+                replayAllowed: true,
+                cancellationToken).ConfigureAwait(false);
+            var generation = Interlocked.Increment(ref _generation);
+            Publish(new AccountSessionSnapshot(
+                AccountSessionState.Authenticated,
+                settings,
+                new AccountSnapshot(account.AccountId, account.DisplayName, account.VipType, quota.TotalBytes, quota.UsedBytes, generation),
+                null));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException)
+        {
+            Publish(new AccountSessionSnapshot(AccountSessionState.SignedOut, settings, null, exception.Message));
+        }
+    }
+
     public async Task AcceptTokensAsync(TokenSet tokens, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tokens);

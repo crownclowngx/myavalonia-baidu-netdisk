@@ -9,5 +9,6 @@ public sealed class BaiduDiskPluginModule : IPluginModule
         ArgumentNullException.ThrowIfNull(registration);
 
         registration.Services.AddBaiduDiskPluginServices();
+        registration.UseLifecycle<BaiduDiskPluginLifecycle>();
     }
 }

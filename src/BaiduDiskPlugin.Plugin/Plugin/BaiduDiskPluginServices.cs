@@ -1,9 +1,11 @@
 using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.Transfers;
 using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Infrastructure.Http;
 using BaiduDiskPlugin.Infrastructure.Persistence;
+using BaiduDiskPlugin.Infrastructure.Ui;
 using Flurl.Http.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,6 +37,11 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IExternalBrowserService, SystemExternalBrowserService>();
         services.AddSingleton<LoginWindowViewModelFactory>();
         services.AddSingleton<ILoginDialogService, AvaloniaLoginDialogService>();
+        services.AddSingleton<ITransferTaskStore, JsonTransferTaskStore>();
+        services.AddSingleton<ITransferRuntimeLifecycle, NoopTransferRuntimeLifecycle>();
+        services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+        services.AddSingleton<BaiduDiskPluginReadiness>();
+        services.AddSingleton<IBaiduDiskPluginReadiness>(provider => provider.GetRequiredService<BaiduDiskPluginReadiness>());
         return services;
     }
 }

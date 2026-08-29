@@ -14,7 +14,8 @@
 | G0 | 已完成 | `docs/plan-history/baidu-netdisk/g0-protocol-product-dependency-baseline.md` |
 | G1 | 已完成 | `docs/plan-history/baidu-netdisk/g1-domain-application-http-foundation.md` |
 | G2 | 已完成 | `docs/plan-history/baidu-netdisk/g2-oauth-credentials-login.md` |
-| G3–G8 | 等待实施 | 每个实施包完成时追加对应专用记录 |
+| G3 | 已完成 | `docs/plan-history/baidu-netdisk/g3-lifecycle-readiness-local-state.md` |
+| G4–G8 | 等待实施 | 每个实施包完成时追加对应专用记录 |
 | G9 | 延后 | 发布阶段另行执行 |
 
 本文定义 BaiduDiskPlugin 第一阶段登录、目录浏览、文件上传和文件下载的产品形态、边界、依赖、

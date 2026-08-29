@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\BaiduDiskPlugin.Plugin\BaiduDiskPlugin.Plugin.csproj" />
     <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
 </Project>

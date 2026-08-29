@@ -58,6 +58,7 @@ public interface IBaiduAccountSession
     event EventHandler<AccountSessionSnapshot>? Changed;
 
     Task InitializeAsync(CancellationToken cancellationToken);
+    Task TryRestoreAccountAsync(CancellationToken cancellationToken);
     Task ConfigureAsync(BaiduApplicationSettings settings, string secretKey, CredentialPersistenceMode mode, CancellationToken cancellationToken);
     Task AcceptTokensAsync(TokenSet tokens, CancellationToken cancellationToken);
     Task<T> ExecuteAsync<T>(Func<string, CancellationToken, Task<T>> operation, bool replayAllowed, CancellationToken cancellationToken);
