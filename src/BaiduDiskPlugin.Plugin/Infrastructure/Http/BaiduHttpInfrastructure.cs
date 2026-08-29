@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Authentication;
 using Flurl.Http;
 using Flurl.Http.Configuration;
 
@@ -54,7 +55,7 @@ internal static class BaiduApiErrorParser
             errno);
     }
 
-    public static async Task<BaiduApiException> FromHttpAsync(FlurlHttpException exception)
+    public static async Task<Exception> FromHttpAsync(FlurlHttpException exception)
     {
         var status = exception.StatusCode;
         string? body = null;
@@ -65,6 +66,13 @@ internal static class BaiduApiErrorParser
         catch
         {
             // 读取错误正文失败时必须继续返回保守摘要，不能把 Flurl 原始异常消息向上泄漏。
+        }
+
+        var oauthError = TryReadString(body, "error");
+        var polling = MapPolling(oauthError);
+        if (polling.HasValue)
+        {
+            return new OAuthPollingException(polling.Value);
         }
 
         var errno = TryReadCode(body);
@@ -125,6 +133,29 @@ internal static class BaiduApiErrorParser
 
         return null;
     }
+
+    private static string? TryReadString(string? body, string name)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty(name, out var property) ? property.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static OAuthPollingState? MapPolling(string? error) => error switch
+    {
+        "authorization_pending" => OAuthPollingState.Pending,
+        "slow_down" => OAuthPollingState.SlowDown,
+        "access_denied" => OAuthPollingState.Denied,
+        "expired_token" => OAuthPollingState.Expired,
+        _ => null
+    };
 
     private static BaiduErrorCategory Map(int code, string? oauthError) => (code, oauthError) switch
     {

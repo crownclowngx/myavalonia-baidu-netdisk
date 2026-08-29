@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;
 using Flurl.Http;
@@ -47,6 +48,17 @@ internal sealed class BaiduOAuthApi(BaiduFlurlClients clients, IClock clock) : B
         var dto = await clients.OAuth.Request("oauth/2.0/token")
             .SetQueryParams(query)
             .GetJsonAsync<TokenDto>(cancellationToken: cancellationToken);
+        if (dto.Error is not null)
+        {
+            throw new OAuthPollingException(dto.Error switch
+            {
+                "authorization_pending" => OAuthPollingState.Pending,
+                "slow_down" => OAuthPollingState.SlowDown,
+                "access_denied" => OAuthPollingState.Denied,
+                "expired_token" => OAuthPollingState.Expired,
+                _ => throw new BaiduApiException(BaiduErrorCategory.Authentication, "百度 OAuth 返回未知错误。")
+            });
+        }
         dto.EnsureSuccess();
         return new TokenSet(
             dto.AccessToken.Required("access_token"),

@@ -1,0 +1,50 @@
+<Window
+    x:Class="BaiduDiskPlugin.Features.Login.LoginWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:BaiduDiskPlugin.Features.Login"
+    x:DataType="vm:LoginWindowViewModel"
+    Width="500"
+    Height="620"
+    MinWidth="460"
+    MinHeight="560"
+    CanResize="True"
+    WindowStartupLocation="CenterOwner"
+    Title="登录百度网盘">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24" Spacing="14">
+      <StackPanel Spacing="3">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="百度网盘授权" />
+        <TextBlock Opacity="0.68" Text="应用凭据只在本机受保护存储中保存，不会写入普通设置或日志。" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border Padding="14" BorderThickness="1" CornerRadius="4">
+        <StackPanel Spacing="8">
+          <TextBlock FontWeight="SemiBold" Text="开放平台应用" />
+          <TextBox AutomationProperties.Name="百度应用 AppKey" PlaceholderText="AppKey" Text="{Binding AppKey}" />
+          <TextBox AutomationProperties.Name="百度应用 SecretKey" PasswordChar="●" PlaceholderText="SecretKey" Text="{Binding SecretKey}" />
+          <TextBox AutomationProperties.Name="远端根目录" PlaceholderText="/apps/your-app" Text="{Binding RemoteRoot}" />
+          <CheckBox Content="记住应用配置" IsChecked="{Binding RememberApplication}" />
+          <CheckBox Content="仅本次会话保存敏感凭据" IsChecked="{Binding SessionOnly}" />
+        </StackPanel>
+      </Border>
+
+      <Border Padding="14" BorderThickness="1" CornerRadius="4" IsVisible="{Binding HasDeviceCode}">
+        <StackPanel Spacing="8">
+          <TextBlock FontWeight="SemiBold" Text="设备码授权" />
+          <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding UserCode}" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding VerificationUri}" TextWrapping="Wrap" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding RemainingText}" Opacity="0.7" HorizontalAlignment="Center" />
+          <Button Content="在浏览器中打开" Command="{Binding OpenBrowserCommand}" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock AutomationProperties.Name="登录状态" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+      <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="取消" Command="{Binding CancelCommand}" />
+        <Button Content="开始授权" Command="{Binding StartLoginCommand}" IsEnabled="{Binding !IsBusy}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

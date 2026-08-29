@@ -1,6 +1,9 @@
 using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Infrastructure.Http;
+using BaiduDiskPlugin.Infrastructure.Persistence;
 using Flurl.Http.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,6 +26,15 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IBaiduRemoteFileApi, BaiduRemoteFileApi>();
         services.AddSingleton<IBaiduUploadApi, BaiduUploadApi>();
         services.AddSingleton<IBaiduDownloadApi, BaiduDownloadApi>();
+        services.AddSingleton<IBaiduDiskDataPaths, BaiduDiskDataPaths>();
+        services.AddSingleton<IBaiduApplicationSettingsStore, JsonApplicationSettingsStore>();
+        services.AddSingleton<ICredentialProtector, CurrentUserDpapiCredentialProtector>();
+        services.AddSingleton<IBaiduCredentialStore, BaiduCredentialStore>();
+        services.AddSingleton<IBaiduAccountSession, BaiduAccountSession>();
+        services.AddSingleton<IDeviceAuthorizationService, DeviceAuthorizationService>();
+        services.AddSingleton<IExternalBrowserService, SystemExternalBrowserService>();
+        services.AddSingleton<LoginWindowViewModelFactory>();
+        services.AddSingleton<ILoginDialogService, AvaloniaLoginDialogService>();
         return services;
     }
 }
