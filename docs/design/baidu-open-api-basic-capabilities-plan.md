@@ -18,7 +18,8 @@
 | G4 | 已完成 | `docs/plan-history/baidu-netdisk/g4-drive-browser-document.md` |
 | G5 | 已完成 | `docs/plan-history/baidu-netdisk/g5-transfer-coordinator-tool.md` |
 | G6 | 已完成 | `docs/plan-history/baidu-netdisk/g6-file-upload-loop.md` |
-| G7–G8 | 等待实施 | 每个实施包完成时追加对应专用记录 |
+| G7 | 已完成 | `docs/plan-history/baidu-netdisk/g7-file-download-loop.md` |
+| G8 | 等待实施 | 完成时追加专用记录 |
 | G9 | 延后 | 发布阶段另行执行 |
 
 本文定义 BaiduDiskPlugin 第一阶段登录、目录浏览、文件上传和文件下载的产品形态、边界、依赖、

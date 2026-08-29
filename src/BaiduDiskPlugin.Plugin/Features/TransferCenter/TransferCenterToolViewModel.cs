@@ -20,13 +20,16 @@ public enum TransferTaskFilter
 public sealed class TransferTaskRowViewModel
 {
     private readonly IBaiduTransferCoordinator _coordinator;
+    private readonly ILocalDirectoryLauncher _directoryLauncher;
 
-    public TransferTaskRowViewModel(TransferTaskRecord task, IBaiduTransferCoordinator coordinator)
+    public TransferTaskRowViewModel(TransferTaskRecord task, IBaiduTransferCoordinator coordinator, ILocalDirectoryLauncher directoryLauncher)
     {
         Task = task;
         _coordinator = coordinator;
+        _directoryLauncher = directoryLauncher;
         CancelCommand = new AsyncRelayCommand(CancelAsync, () => CanCancel);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => CanRetry);
+        OpenDirectoryCommand = new AsyncRelayCommand(OpenDirectoryAsync, () => CanOpenDirectory);
     }
 
     public TransferTaskRecord Task { get; }
@@ -47,11 +50,14 @@ public sealed class TransferTaskRowViewModel
     public double ProgressPercent => Task.TotalBytes <= 0 ? 0 : Math.Clamp(Task.TransferredBytes * 100d / Task.TotalBytes, 0, 100);
     public bool CanCancel => Task.Status is TransferTaskStatus.Queued or TransferTaskStatus.Running or TransferTaskStatus.WaitingForAuthentication;
     public bool CanRetry => Task.Status is TransferTaskStatus.Failed or TransferTaskStatus.Interrupted;
+    public bool CanOpenDirectory => Task.Direction == TransferDirection.Download && Task.Status == TransferTaskStatus.Completed;
     public IAsyncRelayCommand CancelCommand { get; }
     public IAsyncRelayCommand RetryCommand { get; }
+    public IAsyncRelayCommand OpenDirectoryCommand { get; }
 
     private Task CancelAsync() => _coordinator.CancelAsync(Task.Id, CancellationToken.None);
     private Task RetryAsync() => _coordinator.RetryAsync(Task.Id, CancellationToken.None);
+    private Task OpenDirectoryAsync() => _directoryLauncher.OpenContainingDirectoryAsync(Task.Target, CancellationToken.None);
 }
 
 /// <summary>
@@ -62,14 +68,16 @@ public sealed partial class TransferCenterToolViewModel : ObservableObject, IDis
 {
     private readonly IBaiduTransferCoordinator _coordinator;
     private readonly IUiDispatcher _dispatcher;
+    private readonly ILocalDirectoryLauncher _directoryLauncher;
     private readonly ObservableCollection<TransferTaskRowViewModel> _items = [];
     private IReadOnlyList<TransferTaskRecord> _snapshot;
     private bool _disposed;
 
-    public TransferCenterToolViewModel(IBaiduTransferCoordinator coordinator, IUiDispatcher dispatcher)
+    public TransferCenterToolViewModel(IBaiduTransferCoordinator coordinator, IUiDispatcher dispatcher, ILocalDirectoryLauncher directoryLauncher)
     {
         _coordinator = coordinator;
         _dispatcher = dispatcher;
+        _directoryLauncher = directoryLauncher;
         _snapshot = coordinator.Snapshot;
         Items = new ReadOnlyObservableCollection<TransferTaskRowViewModel>(_items);
         ShowActiveCommand = new RelayCommand(() => Filter = TransferTaskFilter.Active);
@@ -114,7 +122,7 @@ public sealed partial class TransferCenterToolViewModel : ObservableObject, IDis
 
     private void RebuildProjection()
     {
-        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(task, _coordinator)).ToArray();
+        var filtered = _snapshot.Where(MatchesFilter).Select(task => new TransferTaskRowViewModel(task, _coordinator, _directoryLauncher)).ToArray();
         _items.Clear();
         foreach (var item in filtered) _items.Add(item);
         OnPropertyChanged(nameof(IsEmpty));

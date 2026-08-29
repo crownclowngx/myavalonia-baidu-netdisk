@@ -57,6 +57,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly ILocalFilePicker _filePicker;
     private readonly IUploadSubmissionService _uploadSubmission;
     private readonly IRemoteDirectoryChangePublisher _directoryChanges;
+    private readonly ILocalSaveFilePicker _saveFilePicker;
+    private readonly IDownloadSubmissionService _downloadSubmission;
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
@@ -71,7 +73,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         IDocumentLifetime lifetime,
         ILocalFilePicker filePicker,
         IUploadSubmissionService uploadSubmission,
-        IRemoteDirectoryChangePublisher directoryChanges)
+        IRemoteDirectoryChangePublisher directoryChanges,
+        ILocalSaveFilePicker saveFilePicker,
+        IDownloadSubmissionService downloadSubmission)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -81,6 +85,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _filePicker = filePicker;
         _uploadSubmission = uploadSubmission;
         _directoryChanges = directoryChanges;
+        _saveFilePicker = saveFilePicker;
+        _downloadSubmission = downloadSubmission;
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
         LoginCommand = new AsyncRelayCommand(LoginAsync, () => !IsAuthenticated);
@@ -93,6 +99,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         CycleSortCommand = new RelayCommand(CycleSort);
         ToggleSortDirectionCommand = new RelayCommand(ToggleSortDirection);
         UploadCommand = new AsyncRelayCommand(UploadAsync, () => CanUpload);
+        DownloadCommand = new AsyncRelayCommand(DownloadAsync, () => CanDownload);
         _accountSession.Changed += OnAccountChanged;
         _directoryChanges.Changed += OnRemoteDirectoryChanged;
         ApplyAccountSnapshot(_accountSession.Snapshot);
@@ -120,7 +127,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public bool IsFaulted => State == DriveBrowserState.Faulted;
     public bool IsAuthenticationRequired => State == DriveBrowserState.AuthenticationRequired;
     public bool CanUpload => IsAuthenticated && !IsLoading;
-    public bool CanDownload => false;
+    public bool CanDownload => IsAuthenticated && !IsLoading && SelectedItem?.Model.IsDirectory == false;
     public string AccountDisplayName => Account?.DisplayName ?? "未登录";
     public string QuotaText => Account is null ? "登录后显示容量" : $"{ByteSize.Format(Account.UsedBytes)} / {ByteSize.Format(Account.TotalBytes)}";
     public double QuotaPercent => Account is null || Account.TotalBytes <= 0 ? 0 : Math.Clamp(Account.UsedBytes * 100d / Account.TotalBytes, 0, 100);
@@ -138,6 +145,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public IRelayCommand CycleSortCommand { get; }
     public IRelayCommand ToggleSortDirectionCommand { get; }
     public IAsyncRelayCommand UploadCommand { get; }
+    public IAsyncRelayCommand DownloadCommand { get; }
 
     public async ValueTask InitializeAsync(DocumentActivation activation, CancellationToken cancellationToken)
     {
@@ -159,6 +167,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     {
         OpenSelectedCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanDownload));
+        DownloadCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnStateChanged(DriveBrowserState value)
@@ -213,6 +222,24 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             if (localPath is null || _lifetime.IsClosing) return;
             await _uploadSubmission.SubmitAsync(localPath, CurrentPath, _lifetime.ClosingToken).ConfigureAwait(false);
             _dispatcher.Post(() => StatusMessage = "已提交上传任务，可在传输中心查看进度。");
+        }
+        catch (OperationCanceledException) when (_lifetime.IsClosing) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
+        }
+    }
+
+    private async Task DownloadAsync()
+    {
+        var remoteFile = SelectedItem?.Model;
+        if (remoteFile is null || remoteFile.IsDirectory) return;
+        try
+        {
+            var localPath = await _saveFilePicker.PickSavePathAsync(remoteFile.Name, _lifetime.ClosingToken).ConfigureAwait(false);
+            if (localPath is null || _lifetime.IsClosing) return;
+            await _downloadSubmission.SubmitAsync(remoteFile, localPath, _lifetime.ClosingToken).ConfigureAwait(false);
+            _dispatcher.Post(() => StatusMessage = "已提交下载任务，可在传输中心查看进度。");
         }
         catch (OperationCanceledException) when (_lifetime.IsClosing) { }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
@@ -314,6 +341,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         PreviousPageCommand.NotifyCanExecuteChanged();
         NavigateBreadcrumbCommand.NotifyCanExecuteChanged();
         UploadCommand.NotifyCanExecuteChanged();
+        DownloadCommand.NotifyCanExecuteChanged();
     }
 
     private void CancelCurrentLoad()

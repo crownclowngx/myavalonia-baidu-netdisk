@@ -42,13 +42,16 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<ITransferTaskStore, JsonTransferTaskStore>();
         services.AddSingleton<IRemoteDirectoryChangePublisher, RemoteDirectoryChangePublisher>();
         services.AddSingleton<ITransferTaskExecutor, BaiduUploadExecutor>();
-        services.AddSingleton<ITransferTaskExecutor>(_ => new UnavailableTransferExecutor(TransferDirection.Download));
+        services.AddSingleton<ITransferTaskExecutor, BaiduDownloadExecutor>();
         services.AddSingleton<BaiduTransferCoordinator>();
         services.AddSingleton<IBaiduTransferCoordinator>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferRuntimeLifecycle>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferSubmissionService, TransferSubmissionService>();
         services.AddSingleton<IUploadSubmissionService, UploadSubmissionService>();
+        services.AddSingleton<IDownloadSubmissionService, DownloadSubmissionService>();
         services.AddTransient<ILocalFilePicker, AvaloniaLocalFilePicker>();
+        services.AddTransient<ILocalSaveFilePicker, AvaloniaSaveFilePicker>();
+        services.AddSingleton<ILocalDirectoryLauncher, SystemLocalDirectoryLauncher>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<BaiduDiskPluginReadiness>();
         services.AddSingleton<IBaiduDiskPluginReadiness>(provider => provider.GetRequiredService<BaiduDiskPluginReadiness>());

@@ -104,7 +104,7 @@ public sealed class G5TransferCoordinatorTests
     {
         EnsureAvalonia();
         var coordinator = new RecordingCoordinator([TaskRecord(TransferDirection.Upload)]);
-        var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher());
+        var tool = new TransferCenterToolViewModel(coordinator, new ImmediateDispatcher(), new RecordingDirectoryLauncher());
         Assert.Single(tool.Items);
 
         tool.Dispose();
@@ -192,6 +192,11 @@ public sealed class G5TransferCoordinatorTests
     {
         public bool CheckAccess() => true;
         public void Post(Action action) => action();
+    }
+
+    private sealed class RecordingDirectoryLauncher : ILocalDirectoryLauncher
+    {
+        public Task OpenContainingDirectoryAsync(string filePath, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingCoordinator(IReadOnlyList<TransferTaskRecord> snapshot) : IBaiduTransferCoordinator

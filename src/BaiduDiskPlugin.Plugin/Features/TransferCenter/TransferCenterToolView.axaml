@@ -39,6 +39,7 @@
                   <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4">
                     <Button Classes="transfer-action" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" AutomationProperties.Name="取消传输" />
                     <Button Classes="transfer-action" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" AutomationProperties.Name="重试传输" />
+                    <Button Classes="transfer-action" Content="打开目录" Command="{Binding OpenDirectoryCommand}" IsVisible="{Binding CanOpenDirectory}" AutomationProperties.Name="打开下载所在目录" />
                   </StackPanel>
                 </Grid>
               </Border>

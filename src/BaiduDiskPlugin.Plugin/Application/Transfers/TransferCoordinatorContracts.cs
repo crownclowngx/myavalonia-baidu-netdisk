@@ -28,10 +28,3 @@ internal sealed class TransferSubmissionService(IBaiduTransferCoordinator coordi
 {
     public Task SubmitAsync(TransferTaskRecord task, CancellationToken cancellationToken) => coordinator.SubmitAsync(task, cancellationToken);
 }
-
-internal sealed class UnavailableTransferExecutor(TransferDirection direction) : ITransferTaskExecutor
-{
-    public TransferDirection Direction { get; } = direction;
-    public Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken) =>
-        throw new InvalidOperationException($"{Direction} 执行器尚未启用。");
-}

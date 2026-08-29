@@ -126,7 +126,8 @@ public sealed class G4DriveBrowserTests
 
     private static BaiduDriveDocument CreateDocument(FakeSession session, IBaiduRemoteFileApi api, IRemoteDirectoryChangePublisher? changes = null) =>
         new(session, api, new FakeLoginDialog(), new ImmediateDispatcher(), new FakeLifetime(),
-            new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher());
+            new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
+            new EmptySaveFilePicker(), new NoopDownloadSubmission());
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -166,6 +167,16 @@ public sealed class G4DriveBrowserTests
     private sealed class NoopUploadSubmission : IUploadSubmissionService
     {
         public Task<Guid> SubmitAsync(string localPath, RemotePath remoteDirectory, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
+    }
+
+    private sealed class EmptySaveFilePicker : ILocalSaveFilePicker
+    {
+        public Task<string?> PickSavePathAsync(string suggestedFileName, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    }
+
+    private sealed class NoopDownloadSubmission : IDownloadSubmissionService
+    {
+        public Task<Guid> SubmitAsync(RemoteItem remoteFile, string localPath, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
     }
 
     private sealed class FakeSession(bool authenticated) : IBaiduAccountSession
