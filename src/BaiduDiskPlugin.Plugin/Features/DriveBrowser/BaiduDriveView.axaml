@@ -1,0 +1,98 @@
+<UserControl
+    x:Class="BaiduDiskPlugin.Features.DriveBrowser.BaiduDriveView"
+    x:Name="Root"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:BaiduDiskPlugin.Features.DriveBrowser"
+    x:DataType="vm:BaiduDriveDocument">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://BaiduDiskPlugin.Plugin/Features/DriveBrowser/BaiduDriveStyles.axaml" />
+  </UserControl.Styles>
+  <Border Classes="drive-content">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+      <Border Grid.Row="0" Classes="drive-header">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel Spacing="2">
+            <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
+            <TextBlock Classes="drive-caption" Text="浏览应用目录并将文件传输交给后台传输中心。" />
+          </StackPanel>
+          <Border Grid.Column="1" Classes="drive-panel" MinWidth="250">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Grid.Row="0" Text="{Binding AccountDisplayName}" FontWeight="SemiBold" />
+              <Button Grid.Row="0" Grid.Column="1" Classes="drive-button" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding !IsAuthenticated}" />
+              <Button Grid.Row="0" Grid.Column="1" Classes="drive-button" Content="退出" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" />
+              <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" Minimum="0" Maximum="100" Value="{Binding QuotaPercent}" />
+              <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="drive-caption" Text="{Binding QuotaText}" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+
+      <WrapPanel Grid.Row="1" Orientation="Horizontal">
+        <Button Classes="drive-button" Margin="0,0,6,0" Content="上级" Command="{Binding GoUpCommand}" />
+        <Button Classes="drive-button" Margin="0,0,6,0" Content="刷新" Command="{Binding RefreshCommand}" />
+        <Button Classes="drive-button" Margin="0,0,6,0" Content="{Binding SortText}" Command="{Binding CycleSortCommand}" />
+        <Button Classes="drive-button" Content="{Binding SortDirectionText}" Command="{Binding ToggleSortDirectionCommand}" />
+        <Button Classes="drive-button" Margin="12,0,6,0" Content="上传文件" IsEnabled="{Binding CanUpload}" />
+        <Button Classes="drive-button" Content="下载" IsEnabled="{Binding CanDownload}" />
+      </WrapPanel>
+
+      <ItemsControl Grid.Row="2" ItemsSource="{Binding Breadcrumbs}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BreadcrumbItem">
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="drive-crumb"
+                      Content="{Binding DisplayName}"
+                      Command="{Binding #Root.DataContext.NavigateBreadcrumbCommand}"
+                      CommandParameter="{Binding Path}" />
+              <TextBlock Margin="3,0" VerticalAlignment="Center" Text="/" Opacity="0.5" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Grid.Row="3" Classes="drive-panel" MinHeight="260">
+        <Grid RowDefinitions="Auto,*">
+          <Grid ColumnDefinitions="*,110,150,90" Margin="8,0,8,6">
+            <TextBlock FontWeight="SemiBold" Text="名称" />
+            <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="大小" />
+            <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="修改时间" />
+            <TextBlock Grid.Column="3" FontWeight="SemiBold" Text="类型" />
+          </Grid>
+          <Grid Grid.Row="1">
+            <ListBox Classes="drive-list" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}">
+              <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:RemoteItemRowViewModel">
+                  <Grid ColumnDefinitions="*,110,150,90">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" />
+                    <TextBlock Grid.Column="2" Text="{Binding ModifiedText}" />
+                    <TextBlock Grid.Column="3" Text="{Binding TypeText}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsVisible="{Binding IsAuthenticationRequired}">
+              <TextBlock Text="需要登录" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <Button Classes="drive-button" Content="登录百度网盘" Command="{Binding LoginCommand}" />
+            </StackPanel>
+            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="当前目录为空" IsVisible="{Binding IsEmpty}" />
+            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="{Binding StatusMessage}" IsVisible="{Binding IsFaulted}" TextWrapping="Wrap" />
+            <ProgressBar VerticalAlignment="Top" Height="3" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+          </Grid>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock VerticalAlignment="Center" Classes="drive-caption" Text="{Binding StatusMessage}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button Classes="drive-button" Content="上一页" Command="{Binding PreviousPageCommand}" />
+          <Button Classes="drive-button" Content="打开目录" Command="{Binding OpenSelectedCommand}" />
+          <Button Classes="drive-button" Content="下一页" Command="{Binding NextPageCommand}" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

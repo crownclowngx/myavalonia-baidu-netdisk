@@ -20,6 +20,7 @@ public sealed partial class App : Avalonia.Application
         {
             var registration = new PreviewPluginRegistration();
             new BaiduDiskPluginModule().Configure(registration);
+            registration.Services.AddScoped<IDocumentLifetime, PreviewDocumentLifetime>();
             _provider = registration.Services.BuildServiceProvider(new ServiceProviderOptions
             {
                 ValidateOnBuild = true,

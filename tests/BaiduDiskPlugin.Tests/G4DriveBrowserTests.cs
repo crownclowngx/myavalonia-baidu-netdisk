@@ -1,0 +1,199 @@
+using Avalonia;
+using Avalonia.Headless;
+using BaiduDiskPlugin.Application.Authentication;
+using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Domain.Accounts;
+using BaiduDiskPlugin.Domain.RemoteFiles;
+using BaiduDiskPlugin.Features.DriveBrowser;
+using BaiduDiskPlugin.Features.Login;
+using MyAvaloniaManagement.PluginSdk;
+using Xunit;
+
+namespace BaiduDiskPlugin.Tests;
+
+[Collection("Avalonia serial")]
+public sealed class G4DriveBrowserTests
+{
+    [Fact]
+    public async Task 未登录初始化不会访问网络并展示登录入口()
+    {
+        var api = new ControlledFileApi();
+        using var document = CreateDocument(new FakeSession(authenticated: false), api);
+
+        await document.InitializeAsync(new NewDocumentActivation("测试网盘"), CancellationToken.None);
+
+        Assert.Equal(DriveBrowserState.AuthenticationRequired, document.State);
+        Assert.Equal(0, api.CallCount);
+        Assert.False(document.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task 迟到响应不能覆盖较新的目录()
+    {
+        var api = new ControlledFileApi();
+        using var document = CreateDocument(new FakeSession(authenticated: true), api);
+        var oldLoad = document.NavigateAsync(new RemotePath("/old"));
+        var oldCall = await api.TakeCallAsync();
+        var newLoad = document.NavigateAsync(new RemotePath("/new"));
+        var newCall = await api.TakeCallAsync();
+
+        newCall.Complete(Page("/new", "new.txt"));
+        await newLoad;
+        oldCall.Complete(Page("/old", "old.txt"));
+        await oldLoad;
+
+        Assert.Equal("/new", document.CurrentPath.Value);
+        Assert.Equal("new.txt", Assert.Single(document.Items).Name);
+    }
+
+    [Fact]
+    public async Task 两个Document共享账号但路径和选择互不影响()
+    {
+        var session = new FakeSession(authenticated: true);
+        var api = new ImmediateFileApi();
+        using var first = CreateDocument(session, api);
+        using var second = CreateDocument(session, api);
+
+        await first.NavigateAsync(new RemotePath("/first"));
+        await second.NavigateAsync(new RemotePath("/second"));
+        first.SelectedItem = first.Items[0];
+
+        Assert.Equal("/first", first.CurrentPath.Value);
+        Assert.Equal("/second", second.CurrentPath.Value);
+        Assert.NotNull(first.SelectedItem);
+        Assert.Null(second.SelectedItem);
+        session.SignOutForTest();
+        Assert.False(first.IsAuthenticated);
+        Assert.False(second.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task 大目录投影保持完整且面包屑标准化()
+    {
+        var items = Enumerable.Range(0, 1000)
+            .Select(index => Item($"/中文 空格/目录/file-{index}.bin", $"file-{index}.bin"))
+            .ToArray();
+        using var document = CreateDocument(new FakeSession(true), new FixedFileApi(new RemotePage(items, 0, 1000, false)));
+
+        await document.NavigateAsync(new RemotePath("/中文 空格/目录"));
+
+        Assert.Equal(1000, document.Items.Count);
+        Assert.Equal(["根目录", "中文 空格", "目录"], document.Breadcrumbs.Select(value => value.DisplayName));
+    }
+
+    [Fact]
+    public void Headless环境能够实例化真实View()
+    {
+        EnsureAvalonia();
+        var view = new BaiduDriveView();
+        Assert.NotNull(view);
+    }
+
+    private static readonly object AvaloniaGate = new();
+    private static bool _avaloniaInitialized;
+
+    private static void EnsureAvalonia()
+    {
+        lock (AvaloniaGate)
+        {
+            if (_avaloniaInitialized) return;
+            AppBuilder.Configure<TestApplication>()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+                .SetupWithoutStarting();
+            _avaloniaInitialized = true;
+        }
+    }
+
+    private static BaiduDriveDocument CreateDocument(FakeSession session, IBaiduRemoteFileApi api) =>
+        new(session, api, new FakeLoginDialog(), new ImmediateDispatcher(), new FakeLifetime());
+
+    private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
+
+    private static RemoteItem Item(string path, string name) => new(
+        name.GetHashCode(StringComparison.Ordinal),
+        new RemotePath(path),
+        name,
+        10,
+        false,
+        new DateTimeOffset(2026, 8, 29, 0, 0, 0, TimeSpan.Zero),
+        "abc");
+
+    private sealed class TestApplication : Avalonia.Application;
+
+    private sealed class ImmediateDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+    }
+
+    private sealed class FakeLifetime : IDocumentLifetime
+    {
+        public CancellationToken ClosingToken => CancellationToken.None;
+        public bool IsClosing => false;
+    }
+
+    private sealed class FakeLoginDialog : ILoginDialogService
+    {
+        public Task<bool> ShowAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private sealed class FakeSession(bool authenticated) : IBaiduAccountSession
+    {
+        private AccountSessionSnapshot _snapshot = authenticated
+            ? AuthenticatedSnapshot()
+            : new AccountSessionSnapshot(AccountSessionState.SignedOut, new BaiduApplicationSettings("app", "/apps/test", true), null, null);
+        public AccountSessionSnapshot Snapshot => _snapshot;
+        public event EventHandler<AccountSessionSnapshot>? Changed;
+        public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task TryRestoreAccountAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConfigureAsync(BaiduApplicationSettings settings, string secretKey, CredentialPersistenceMode mode, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task AcceptTokensAsync(TokenSet tokens, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<T> ExecuteAsync<T>(Func<string, CancellationToken, Task<T>> operation, bool replayAllowed, CancellationToken cancellationToken) => operation("token", cancellationToken);
+        public Task SignOutAsync(CancellationToken cancellationToken) { SignOutForTest(); return Task.CompletedTask; }
+        public void SignOutForTest()
+        {
+            _snapshot = _snapshot with { State = AccountSessionState.SignedOut, Account = null };
+            Changed?.Invoke(this, _snapshot);
+        }
+        private static AccountSessionSnapshot AuthenticatedSnapshot() => new(
+            AccountSessionState.Authenticated,
+            new BaiduApplicationSettings("app", "/apps/test", true),
+            new AccountSnapshot("100", "测试账号", 1, 1000, 200, 1),
+            null);
+    }
+
+    private sealed class ControlledFileApi : IBaiduRemoteFileApi
+    {
+        private readonly System.Threading.Channels.Channel<Call> _calls = System.Threading.Channels.Channel.CreateUnbounded<Call>();
+        public int CallCount;
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref CallCount);
+            var call = new Call();
+            _calls.Writer.TryWrite(call);
+            return call.Task;
+        }
+        public ValueTask<Call> TakeCallAsync() => _calls.Reader.ReadAsync();
+        public sealed class Call
+        {
+            private readonly TaskCompletionSource<RemotePage> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public Task<RemotePage> Task => _completion.Task;
+            public void Complete(RemotePage page) => _completion.TrySetResult(page);
+        }
+    }
+
+    private sealed class ImmediateFileApi : IBaiduRemoteFileApi
+    {
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken) =>
+            Task.FromResult(Page(path.Value, path.Value.Trim('/').NullIfEmpty("root") + ".txt"));
+    }
+
+    private sealed class FixedFileApi(RemotePage page) : IBaiduRemoteFileApi
+    {
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken) => Task.FromResult(page);
+    }
+}
+
+[CollectionDefinition("Avalonia serial", DisableParallelization = true)]
+public sealed class AvaloniaSerialCollection;
