@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using BaiduDiskPlugin.Application.Authentication;
+using BaiduDiskPlugin.Application.Common;
+using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.Transfers;
+using BaiduDiskPlugin.Domain.Errors;
+using BaiduDiskPlugin.Domain.RemoteFiles;
+using BaiduDiskPlugin.Domain.Transfers;
+
+namespace BaiduDiskPlugin.Infrastructure.Transfers;
+
+/// <summary>执行百度三步单文件上传；内存上限由固定 4 MiB 分片决定。</summary>
+internal sealed class BaiduUploadExecutor(
+    IBaiduAccountSession session,
+    IBaiduUploadApi uploadApi,
+    IBaiduRemoteFileApi remoteFileApi,
+    IRemoteDirectoryChangePublisher changes) : ITransferTaskExecutor
+{
+    internal const int PartSize = 4 * 1024 * 1024;
+    public TransferDirection Direction => TransferDirection.Upload;
+
+    public async Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        EnsureAccount(task);
+        var destination = new RemotePath(task.Target);
+        var directory = destination.Parent ?? RemotePath.Root;
+        var original = CaptureFile(task.Source);
+        if (original.Length != task.TotalBytes) throw ChangedFile();
+
+        var blockMd5 = await CalculateBlockMd5Async(task.Source, original, cancellationToken).ConfigureAwait(false);
+        EnsureUnchanged(task.Source, original);
+        var precreate = await session.ExecuteAsync(
+            (token, operationToken) => uploadApi.PrecreateAsync(token, destination, original.Length, blockMd5, operationToken),
+            replayAllowed: true,
+            cancellationToken).ConfigureAwait(false);
+
+        if (precreate.RapidUploadSucceeded)
+        {
+            EnsureUnchanged(task.Source, original);
+            changes.Publish(new RemoteDirectoryChanged(directory, task.Id));
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(precreate.UploadId))
+            throw new BaiduApiException(BaiduErrorCategory.Validation, "百度服务未返回 uploadid。");
+
+        var stopwatch = Stopwatch.StartNew();
+        long transferred = 0;
+        foreach (var partIndex in precreate.MissingParts.Distinct().Order())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (partIndex < 0 || partIndex >= blockMd5.Count)
+                throw new BaiduApiException(BaiduErrorCategory.Validation, "百度服务返回了无效分片序号。");
+            EnsureUnchanged(task.Source, original);
+            var content = await ReadPartAsync(task.Source, partIndex, original.Length, cancellationToken).ConfigureAwait(false);
+            await using var stream = new MemoryStream(content, writable: false);
+            var uploaded = await session.ExecuteAsync(
+                (token, operationToken) => uploadApi.UploadSliceAsync(
+                    token, destination, precreate.UploadId, partIndex, stream, content.LongLength, operationToken),
+                replayAllowed: true,
+                cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(uploaded.Md5, blockMd5[partIndex], StringComparison.OrdinalIgnoreCase))
+                throw new BaiduApiException(BaiduErrorCategory.Integrity, $"第 {partIndex} 个分片校验失败。");
+            transferred += content.LongLength;
+            progress.Report(new TransferProgress(
+                Math.Min(original.Length, transferred), original.Length,
+                stopwatch.Elapsed.TotalSeconds <= 0 ? 0 : transferred / stopwatch.Elapsed.TotalSeconds));
+        }
+
+        EnsureUnchanged(task.Source, original);
+        try
+        {
+            var created = await session.ExecuteAsync(
+                (token, operationToken) => uploadApi.CreateAsync(
+                    token, destination, original.Length, precreate.UploadId, blockMd5, operationToken),
+                // create 的结果若在响应前丢失，重放会制造歧义；只允许下方目录核对。
+                replayAllowed: false,
+                cancellationToken).ConfigureAwait(false);
+            if (created.Path != destination || created.Size != original.Length)
+                throw new BaiduApiException(BaiduErrorCategory.Integrity, "百度创建结果与上传文件事实不一致。");
+        }
+        catch (Exception exception) when (exception is BaiduApiException && !cancellationToken.IsCancellationRequested)
+        {
+            if (!await ReconcileAsync(destination, original.Length, blockMd5, cancellationToken).ConfigureAwait(false)) throw;
+        }
+
+        changes.Publish(new RemoteDirectoryChanged(directory, task.Id));
+    }
+
+    private void EnsureAccount(TransferTaskRecord task)
+    {
+        var account = session.Snapshot.Account;
+        if (account is null || account.AccountId != task.AccountId || account.Generation != task.AccountGeneration)
+            throw new BaiduApiException(BaiduErrorCategory.Authentication, "任务所属账号已变化，请重新提交。");
+    }
+
+    private async Task<bool> ReconcileAsync(RemotePath destination, long length, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken)
+    {
+        var directory = destination.Parent ?? RemotePath.Root;
+        var start = 0;
+        for (var pageNumber = 0; pageNumber < 20; pageNumber++)
+        {
+            var page = await session.ExecuteAsync(
+                (token, operationToken) => remoteFileApi.ListAsync(token, directory, start, 1000, RemoteSortField.Name, false, operationToken),
+                replayAllowed: true,
+                cancellationToken).ConfigureAwait(false);
+            var match = page.Items.FirstOrDefault(item => item.Path == destination && !item.IsDirectory);
+            if (match is not null)
+            {
+                var wholeMd5 = blockMd5.Count == 1 ? blockMd5[0] : null;
+                return match.Size == length && (wholeMd5 is null || match.Md5 is null || string.Equals(match.Md5, wholeMd5, StringComparison.OrdinalIgnoreCase));
+            }
+            if (!page.HasMore) return false;
+            start += Math.Max(1, page.Limit);
+        }
+        return false;
+    }
+
+    private static async Task<IReadOnlyList<string>> CalculateBlockMd5Async(string path, FileFacts original, CancellationToken cancellationToken)
+    {
+        var hashes = new List<string>();
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, PartSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var buffer = new byte[PartSize];
+        while (true)
+        {
+            var count = await ReadAtMostAsync(stream, buffer, cancellationToken).ConfigureAwait(false);
+            if (count == 0) break;
+            hashes.Add(Convert.ToHexString(MD5.HashData(buffer.AsSpan(0, count))).ToLowerInvariant());
+        }
+        if (hashes.Count == 0) hashes.Add(Convert.ToHexString(MD5.HashData(ReadOnlySpan<byte>.Empty)).ToLowerInvariant());
+        EnsureUnchanged(path, original);
+        return hashes;
+    }
+
+    private static async Task<byte[]> ReadPartAsync(string path, int partIndex, long totalLength, CancellationToken cancellationToken)
+    {
+        var offset = checked((long)partIndex * PartSize);
+        var length = (int)Math.Min(PartSize, Math.Max(0, totalLength - offset));
+        var result = new byte[length];
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, PartSize, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        stream.Position = offset;
+        var read = 0;
+        while (read < length)
+        {
+            var count = await stream.ReadAsync(result.AsMemory(read, length - read), cancellationToken).ConfigureAwait(false);
+            if (count == 0) throw ChangedFile();
+            read += count;
+        }
+        return result;
+    }
+
+    private static async Task<int> ReadAtMostAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    {
+        var read = 0;
+        while (read < buffer.Length)
+        {
+            var count = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken).ConfigureAwait(false);
+            if (count == 0) break;
+            read += count;
+        }
+        return read;
+    }
+
+    private static FileFacts CaptureFile(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("待上传文件不存在。", path);
+        return new FileFacts(info.Length, info.LastWriteTimeUtc);
+    }
+
+    private static void EnsureUnchanged(string path, FileFacts expected)
+    {
+        var current = CaptureFile(path);
+        if (current != expected) throw ChangedFile();
+    }
+
+    private static BaiduApiException ChangedFile() =>
+        new(BaiduErrorCategory.LocalIo, "本地文件在上传期间发生变化，请重新提交。");
+
+    private sealed record FileFacts(long Length, DateTime LastWriteTimeUtc);
+}

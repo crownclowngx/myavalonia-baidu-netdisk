@@ -7,6 +7,7 @@ using BaiduDiskPlugin.Domain.Transfers;
 using BaiduDiskPlugin.Infrastructure.Http;
 using BaiduDiskPlugin.Infrastructure.Persistence;
 using BaiduDiskPlugin.Infrastructure.Ui;
+using BaiduDiskPlugin.Infrastructure.Transfers;
 using Flurl.Http.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -39,12 +40,15 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<LoginWindowViewModelFactory>();
         services.AddSingleton<ILoginDialogService, AvaloniaLoginDialogService>();
         services.AddSingleton<ITransferTaskStore, JsonTransferTaskStore>();
-        services.AddSingleton<ITransferTaskExecutor>(_ => new UnavailableTransferExecutor(TransferDirection.Upload));
+        services.AddSingleton<IRemoteDirectoryChangePublisher, RemoteDirectoryChangePublisher>();
+        services.AddSingleton<ITransferTaskExecutor, BaiduUploadExecutor>();
         services.AddSingleton<ITransferTaskExecutor>(_ => new UnavailableTransferExecutor(TransferDirection.Download));
         services.AddSingleton<BaiduTransferCoordinator>();
         services.AddSingleton<IBaiduTransferCoordinator>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferRuntimeLifecycle>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferSubmissionService, TransferSubmissionService>();
+        services.AddSingleton<IUploadSubmissionService, UploadSubmissionService>();
+        services.AddTransient<ILocalFilePicker, AvaloniaLocalFilePicker>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<BaiduDiskPluginReadiness>();
         services.AddSingleton<IBaiduDiskPluginReadiness>(provider => provider.GetRequiredService<BaiduDiskPluginReadiness>());

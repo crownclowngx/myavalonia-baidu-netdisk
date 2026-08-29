@@ -33,7 +33,7 @@
         <Button Classes="drive-button" Margin="0,0,6,0" Content="刷新" Command="{Binding RefreshCommand}" />
         <Button Classes="drive-button" Margin="0,0,6,0" Content="{Binding SortText}" Command="{Binding CycleSortCommand}" />
         <Button Classes="drive-button" Content="{Binding SortDirectionText}" Command="{Binding ToggleSortDirectionCommand}" />
-        <Button Classes="drive-button" Margin="12,0,6,0" Content="上传文件" IsEnabled="{Binding CanUpload}" />
+        <Button Classes="drive-button" Margin="12,0,6,0" Content="上传文件" Command="{Binding UploadCommand}" IsEnabled="{Binding CanUpload}" AutomationProperties.Name="选择并上传文件" />
         <Button Classes="drive-button" Content="下载" IsEnabled="{Binding CanDownload}" />
       </WrapPanel>
 

@@ -7,6 +7,7 @@ using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Features.DriveBrowser;
 using BaiduDiskPlugin.Features.Login;
+using BaiduDiskPlugin.Application.Transfers;
 using MyAvaloniaManagement.PluginSdk;
 using Xunit;
 
@@ -90,6 +91,23 @@ public sealed class G4DriveBrowserTests
         Assert.NotNull(view);
     }
 
+    [Fact]
+    public async Task 上传完成只刷新路径匹配的Document()
+    {
+        var changes = new RemoteDirectoryChangePublisher();
+        var api = new CountingFileApi();
+        using var document = CreateDocument(new FakeSession(true), api, changes);
+        await document.NavigateAsync(new RemotePath("/watched"));
+
+        changes.Publish(new RemoteDirectoryChanged(new RemotePath("/other"), Guid.NewGuid()));
+        Assert.Equal(1, api.CallCount);
+        changes.Publish(new RemoteDirectoryChanged(new RemotePath("/watched"), Guid.NewGuid()));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (api.CallCount < 2) await Task.Delay(10, timeout.Token);
+
+        Assert.Equal(2, api.CallCount);
+    }
+
     private static readonly object AvaloniaGate = new();
     private static bool _avaloniaInitialized;
 
@@ -106,8 +124,9 @@ public sealed class G4DriveBrowserTests
         }
     }
 
-    private static BaiduDriveDocument CreateDocument(FakeSession session, IBaiduRemoteFileApi api) =>
-        new(session, api, new FakeLoginDialog(), new ImmediateDispatcher(), new FakeLifetime());
+    private static BaiduDriveDocument CreateDocument(FakeSession session, IBaiduRemoteFileApi api, IRemoteDirectoryChangePublisher? changes = null) =>
+        new(session, api, new FakeLoginDialog(), new ImmediateDispatcher(), new FakeLifetime(),
+            new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher());
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -137,6 +156,16 @@ public sealed class G4DriveBrowserTests
     private sealed class FakeLoginDialog : ILoginDialogService
     {
         public Task<bool> ShowAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private sealed class EmptyFilePicker : ILocalFilePicker
+    {
+        public Task<string?> PickSingleFileAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    }
+
+    private sealed class NoopUploadSubmission : IUploadSubmissionService
+    {
+        public Task<Guid> SubmitAsync(string localPath, RemotePath remoteDirectory, CancellationToken cancellationToken) => Task.FromResult(Guid.NewGuid());
     }
 
     private sealed class FakeSession(bool authenticated) : IBaiduAccountSession
@@ -193,6 +222,16 @@ public sealed class G4DriveBrowserTests
     private sealed class FixedFileApi(RemotePage page) : IBaiduRemoteFileApi
     {
         public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken) => Task.FromResult(page);
+    }
+
+    private sealed class CountingFileApi : IBaiduRemoteFileApi
+    {
+        public int CallCount;
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref CallCount);
+            return Task.FromResult(Page(path.Value, "item.bin"));
+        }
     }
 }
 

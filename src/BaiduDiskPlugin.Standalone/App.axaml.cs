@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 using BaiduDiskPlugin.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 using MyAvaloniaManagement.PluginSdk;
+using MyAvaloniaManagement.PluginSdk.UI;
 
 namespace BaiduDiskPlugin.Standalone;
 
@@ -20,6 +21,7 @@ public sealed partial class App : Avalonia.Application
         {
             var registration = new PreviewPluginRegistration();
             new BaiduDiskPluginModule().Configure(registration);
+            registration.Services.AddSingleton<IPluginWindowInteraction, StandaloneWindowInteraction>();
             registration.Services.AddScoped<IDocumentLifetime, PreviewDocumentLifetime>();
             _provider = registration.Services.BuildServiceProvider(new ServiceProviderOptions
             {
