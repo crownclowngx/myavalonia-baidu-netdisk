@@ -1,0 +1,35 @@
+namespace BaiduDiskPlugin.Domain.Accounts;
+
+/// <summary>插件设置中可以明文保存的百度开放平台应用信息。</summary>
+public sealed record BaiduApplicationSettings(string AppKey, string RemoteRoot, bool RememberApplication)
+{
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(AppKey) && !string.IsNullOrWhiteSpace(RemoteRoot);
+}
+
+/// <summary>当前账号对 UI 和应用服务公开的不可变快照。</summary>
+public sealed record AccountSnapshot(
+    string AccountId,
+    string DisplayName,
+    int VipType,
+    long TotalBytes,
+    long UsedBytes,
+    long Generation)
+{
+    public long FreeBytes => Math.Max(0, TotalBytes - UsedBytes);
+}
+
+/// <summary>OAuth 返回的敏感 Token 集合，只允许进入账号会话和专用凭据存储。</summary>
+public sealed record TokenSet(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt, string Scope);
+
+/// <summary>设备码登录一次会话所需的最小公开信息。</summary>
+public sealed record DeviceCodeInfo(
+    string DeviceCode,
+    string UserCode,
+    Uri VerificationUri,
+    Uri? QrCodeUri,
+    DateTimeOffset ExpiresAt,
+    TimeSpan PollInterval);
+
+public sealed record AccountInfo(string AccountId, string DisplayName, int VipType);
+
+public sealed record QuotaInfo(long TotalBytes, long UsedBytes);

@@ -1,0 +1,43 @@
+using BaiduDiskPlugin.Domain.Accounts;
+using BaiduDiskPlugin.Domain.RemoteFiles;
+using BaiduDiskPlugin.Domain.Transfers;
+
+namespace BaiduDiskPlugin.Application.Ports;
+
+public interface IBaiduOAuthApi
+{
+    Task<DeviceCodeInfo> RequestDeviceCodeAsync(string appKey, CancellationToken cancellationToken);
+    Task<TokenSet> ExchangeDeviceCodeAsync(string appKey, string secretKey, string deviceCode, CancellationToken cancellationToken);
+    Task<TokenSet> RefreshTokenAsync(string appKey, string secretKey, string refreshToken, CancellationToken cancellationToken);
+}
+
+public interface IBaiduAccountApi
+{
+    Task<AccountInfo> GetAccountAsync(string accessToken, CancellationToken cancellationToken);
+    Task<QuotaInfo> GetQuotaAsync(string accessToken, CancellationToken cancellationToken);
+}
+
+public interface IBaiduRemoteFileApi
+{
+    Task<RemotePage> ListAsync(
+        string accessToken,
+        RemotePath path,
+        int start,
+        int limit,
+        RemoteSortField sort,
+        bool descending,
+        CancellationToken cancellationToken);
+}
+
+public interface IBaiduUploadApi
+{
+    Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken);
+    Task<UploadSliceResult> UploadSliceAsync(string accessToken, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken);
+    Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken);
+}
+
+public interface IBaiduDownloadApi
+{
+    Task<DownloadMetadata> GetMetadataAsync(string accessToken, long fileSystemId, CancellationToken cancellationToken);
+    Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken);
+}
