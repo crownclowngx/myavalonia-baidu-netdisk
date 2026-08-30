@@ -30,6 +30,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IBaiduOAuthApi, BaiduOAuthApi>();
         services.AddSingleton<IBaiduAccountApi, BaiduAccountApi>();
         services.AddSingleton<IBaiduRemoteFileApi, BaiduRemoteFileApi>();
+        services.AddSingleton<IBaiduFileManagementApi, BaiduFileManagementApi>();
         services.AddSingleton<IBaiduUploadApi, BaiduUploadApi>();
         services.AddSingleton<IBaiduDownloadApi, BaiduDownloadApi>();
         services.AddSingleton<IBaiduDiskDataPaths, BaiduDiskDataPaths>();
@@ -38,6 +39,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IBaiduCredentialStore, BaiduCredentialStore>();
         services.AddSingleton<IBaiduAccountSession, BaiduAccountSession>();
         services.AddSingleton<IRemotePathScope, AccountRemotePathScope>();
+        services.AddSingleton<IRemoteFileCommandService, RemoteFileCommandService>();
         services.AddSingleton<IDeviceAuthorizationService, DeviceAuthorizationService>();
         services.AddSingleton<IExternalBrowserService, SystemExternalBrowserService>();
         services.AddSingleton<LoginWindowViewModelFactory>();

@@ -8,6 +8,7 @@ using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Features.DriveBrowser;
 using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Application.Transfers;
+using BaiduDiskPlugin.Application.RemoteFiles;
 using BaiduDiskPlugin.Domain.Errors;
 using MyAvaloniaManagement.PluginSdk;
 using Xunit;
@@ -133,6 +134,23 @@ public sealed class G4DriveBrowserTests
         while (api.CallCount < 2) await Task.Delay(10, timeout.Token);
 
         Assert.Equal(2, api.CallCount);
+    }
+
+    [Fact]
+    public async Task 文件管理入口通过内联确认提交用户意图()
+    {
+        var commands = new RecordingFileCommands();
+        using var document = CreateDocument(new FakeSession(true), new ScenarioFileApi(), fileCommands: commands);
+        await document.NavigateAsync(RemotePath.Root);
+        document.SelectedItem = document.Items.First(item => !item.Model.IsDirectory);
+
+        document.RequestRenameCommand.Execute(null);
+        document.FileOperationValue = "renamed.bin";
+        await document.ConfirmFileOperationCommand.ExecuteAsync(null);
+
+        Assert.Equal("/file.bin", commands.Source!.Value);
+        Assert.Equal("renamed.bin", commands.Value);
+        Assert.False(document.IsFileOperationPending);
     }
 
     [Fact]
@@ -333,10 +351,11 @@ public sealed class G4DriveBrowserTests
         ILocalFilePicker? picker = null,
         ILocalSaveFilePicker? savePicker = null,
         IDownloadSubmissionService? download = null,
-        IClipboardService? clipboard = null) =>
+        IClipboardService? clipboard = null,
+        IRemoteFileCommandService? fileCommands = null) =>
         new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
             picker ?? new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
-            savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard);
+            savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard, fileCommands: fileCommands);
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -426,6 +445,21 @@ public sealed class G4DriveBrowserTests
     {
         public string? Value;
         public Task<bool> TryCopyAsync(string text, CancellationToken cancellationToken) { Value = text; return Task.FromResult(true); }
+    }
+
+    private sealed class RecordingFileCommands : IRemoteFileCommandService
+    {
+        public RemotePath? Source;
+        public string? Value;
+        public Task<RemoteItem> CreateDirectoryAsync(RemotePath parent, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<RemoteFileOperationResult> RenameAsync(RemotePath source, string newName, CancellationToken cancellationToken)
+        {
+            Source = source; Value = newName;
+            return Task.FromResult(new RemoteFileOperationResult(source, source.Parent!.Combine(newName)));
+        }
+        public Task<RemoteFileOperationResult> CopyAsync(RemotePath source, RemotePath destination, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<RemoteFileOperationResult> MoveAsync(RemotePath source, RemotePath destination, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task DeleteAsync(RemotePath source, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeSession(bool authenticated, string remoteRoot = "/") : IBaiduAccountSession

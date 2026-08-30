@@ -15,6 +15,7 @@ namespace BaiduDiskPlugin.Features.DriveBrowser;
 
 public enum DriveBrowserState { Idle, AuthenticationRequired, Loading, Ready, Empty, Faulted }
 public enum DriveNoticeKind { Information, Error }
+public enum DriveFileOperation { None, CreateDirectory, Rename, Copy, Move, Delete }
 public sealed record BreadcrumbItem(string DisplayName, RemotePath Path);
 internal sealed record DriveLocation(RemotePath Path, int Start);
 internal enum DriveNavigationMode { Replace, PushHistory, Back }
@@ -60,6 +61,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly IDownloadSubmissionService _downloadSubmission;
     private readonly IClipboardService _clipboard;
     private readonly IRemotePathScope _pathScope;
+    private readonly IRemoteFileCommandService? _fileCommands;
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
     private readonly List<DriveLocation> _backStack = [];
     private CancellationTokenSource? _loadCancellation;
@@ -80,7 +82,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         ILocalSaveFilePicker saveFilePicker,
         IDownloadSubmissionService downloadSubmission,
         IClipboardService? clipboard = null,
-        IRemotePathScope? pathScope = null)
+        IRemotePathScope? pathScope = null,
+        IRemoteFileCommandService? fileCommands = null)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -94,6 +97,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _downloadSubmission = downloadSubmission;
         _clipboard = clipboard ?? UnavailableClipboardService.Instance;
         _pathScope = pathScope ?? new AccountRemotePathScope(accountSession);
+        _fileCommands = fileCommands;
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
@@ -116,6 +120,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         CopySelectedPathCommand = new AsyncRelayCommand(CopySelectedPathAsync, () => SelectedItem is not null && !IsLoading);
         ClearSelectionCommand = new RelayCommand(() => SelectedItem = null, () => SelectedItem is not null);
         DismissNoticeCommand = new RelayCommand(ClearNotice, () => HasOperationNotice);
+        RequestCreateDirectoryCommand = new RelayCommand(() => BeginFileOperation(DriveFileOperation.CreateDirectory), () => CanManageFiles);
+        RequestRenameCommand = new RelayCommand(() => BeginFileOperation(DriveFileOperation.Rename), () => CanManageSelected);
+        RequestCopyCommand = new RelayCommand(() => BeginFileOperation(DriveFileOperation.Copy), () => CanManageSelected);
+        RequestMoveCommand = new RelayCommand(() => BeginFileOperation(DriveFileOperation.Move), () => CanManageSelected);
+        RequestDeleteCommand = new RelayCommand(() => BeginFileOperation(DriveFileOperation.Delete), () => CanManageSelected);
+        ConfirmFileOperationCommand = new AsyncRelayCommand(ConfirmFileOperationAsync, () => IsFileOperationPending && !IsLoading);
+        CancelFileOperationCommand = new RelayCommand(CancelFileOperation, () => IsFileOperationPending);
 
         _accountSession.Changed += OnAccountChanged;
         _directoryChanges.Changed += OnRemoteDirectoryChanged;
@@ -139,6 +150,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private RemoteSortField _sortField = RemoteSortField.Name;
     [ObservableProperty] private bool _sortDescending;
     [ObservableProperty] private bool _hasNextPage;
+    [ObservableProperty] private DriveFileOperation _pendingFileOperation;
+    [ObservableProperty] private string _fileOperationValue = string.Empty;
 
     public bool IsAuthenticated => Account is not null;
     public bool IsLoading => State == DriveBrowserState.Loading;
@@ -153,6 +166,27 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public bool CanUpload => IsAuthenticated && !IsLoading;
     public bool CanDownload => IsAuthenticated && !IsLoading && SelectedItem?.Model.IsDirectory == false;
     public bool CanActivateSelected => IsAuthenticated && !IsLoading && SelectedItem is not null;
+    public bool CanManageFiles => _fileCommands is not null && IsAuthenticated && !IsLoading;
+    public bool CanManageSelected => CanManageFiles && SelectedItem is not null;
+    public bool IsFileOperationPending => PendingFileOperation != DriveFileOperation.None;
+    public bool FileOperationNeedsValue => PendingFileOperation != DriveFileOperation.Delete;
+    public bool IsDestructiveFileOperation => PendingFileOperation == DriveFileOperation.Delete;
+    public string FileOperationTitle => PendingFileOperation switch
+    {
+        DriveFileOperation.CreateDirectory => "新建文件夹",
+        DriveFileOperation.Rename => "重命名所选项目",
+        DriveFileOperation.Copy => "复制到目标目录",
+        DriveFileOperation.Move => "移动到目标目录",
+        DriveFileOperation.Delete => "确认删除所选项目",
+        _ => string.Empty
+    };
+    public string FileOperationHint => PendingFileOperation switch
+    {
+        DriveFileOperation.CreateDirectory or DriveFileOperation.Rename => "输入一个名称，不包含路径分隔符。",
+        DriveFileOperation.Copy or DriveFileOperation.Move => $"输入 {RemoteRoot.Value} 内的目标目录绝对路径。",
+        DriveFileOperation.Delete => $"将删除：{SelectedItem?.Model.Path.Value}。文件夹内内容也会受影响。",
+        _ => string.Empty
+    };
     public bool CanGoBack => _backStack.Count > 0;
     public RemotePath RemoteRoot => _remoteRoot;
     public string AccountDisplayName => Account?.DisplayName ?? "未登录";
@@ -186,6 +220,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public IAsyncRelayCommand CopySelectedPathCommand { get; }
     public IRelayCommand ClearSelectionCommand { get; }
     public IRelayCommand DismissNoticeCommand { get; }
+    public IRelayCommand RequestCreateDirectoryCommand { get; }
+    public IRelayCommand RequestRenameCommand { get; }
+    public IRelayCommand RequestCopyCommand { get; }
+    public IRelayCommand RequestMoveCommand { get; }
+    public IRelayCommand RequestDeleteCommand { get; }
+    public IAsyncRelayCommand ConfirmFileOperationCommand { get; }
+    public IRelayCommand CancelFileOperationCommand { get; }
 
     public async ValueTask InitializeAsync(DocumentActivation activation, CancellationToken cancellationToken)
     {
@@ -215,6 +256,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         DownloadCommand.NotifyCanExecuteChanged();
         CopySelectedPathCommand.NotifyCanExecuteChanged();
         ClearSelectionCommand.NotifyCanExecuteChanged();
+        NotifyFileOperationCommands();
     }
 
     partial void OnStateChanged(DriveBrowserState value)
@@ -240,6 +282,18 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     }
 
     partial void OnOperationNoticeKindChanged(DriveNoticeKind value) => OnPropertyChanged(nameof(IsOperationNoticeError));
+
+    partial void OnPendingFileOperationChanged(DriveFileOperation value)
+    {
+        OnPropertyChanged(nameof(IsFileOperationPending));
+        OnPropertyChanged(nameof(FileOperationNeedsValue));
+        OnPropertyChanged(nameof(IsDestructiveFileOperation));
+        OnPropertyChanged(nameof(FileOperationTitle));
+        OnPropertyChanged(nameof(FileOperationHint));
+        NotifyFileOperationCommands();
+    }
+
+    partial void OnFileOperationValueChanged(string value) => ConfirmFileOperationCommand.NotifyCanExecuteChanged();
 
     private bool CanLoad() => IsAuthenticated && !IsLoading;
     private Task RefreshAsync() => LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None);
@@ -350,6 +404,46 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         }
         catch (OperationCanceledException) when (_lifetime.IsClosing) { }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
+        }
+    }
+
+    private void BeginFileOperation(DriveFileOperation operation)
+    {
+        PendingFileOperation = operation;
+        FileOperationValue = operation == DriveFileOperation.Rename ? SelectedItem?.Name ?? string.Empty : string.Empty;
+    }
+
+    private void CancelFileOperation()
+    {
+        PendingFileOperation = DriveFileOperation.None;
+        FileOperationValue = string.Empty;
+    }
+
+    private async Task ConfirmFileOperationAsync()
+    {
+        if (_fileCommands is null) return;
+        try
+        {
+            var selected = SelectedItem?.Model;
+            switch (PendingFileOperation)
+            {
+                case DriveFileOperation.CreateDirectory:
+                    await _fileCommands.CreateDirectoryAsync(CurrentPath, FileOperationValue, _lifetime.ClosingToken).ConfigureAwait(false); break;
+                case DriveFileOperation.Rename when selected is not null:
+                    await _fileCommands.RenameAsync(selected.Path, FileOperationValue, _lifetime.ClosingToken).ConfigureAwait(false); break;
+                case DriveFileOperation.Copy when selected is not null:
+                    await _fileCommands.CopyAsync(selected.Path, new RemotePath(FileOperationValue), _lifetime.ClosingToken).ConfigureAwait(false); break;
+                case DriveFileOperation.Move when selected is not null:
+                    await _fileCommands.MoveAsync(selected.Path, new RemotePath(FileOperationValue), _lifetime.ClosingToken).ConfigureAwait(false); break;
+                case DriveFileOperation.Delete when selected is not null:
+                    await _fileCommands.DeleteAsync(selected.Path, _lifetime.ClosingToken).ConfigureAwait(false); break;
+                default: return;
+            }
+            _dispatcher.Post(() => { CancelFileOperation(); SetNotice("文件操作已完成。", DriveNoticeKind.Information); });
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or BaiduApiException)
         {
             _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
         }
@@ -519,6 +613,20 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         UploadCommand.NotifyCanExecuteChanged();
         DownloadCommand.NotifyCanExecuteChanged();
         CopySelectedPathCommand.NotifyCanExecuteChanged();
+        NotifyFileOperationCommands();
+    }
+
+    private void NotifyFileOperationCommands()
+    {
+        RequestCreateDirectoryCommand.NotifyCanExecuteChanged();
+        RequestRenameCommand.NotifyCanExecuteChanged();
+        RequestCopyCommand.NotifyCanExecuteChanged();
+        RequestMoveCommand.NotifyCanExecuteChanged();
+        RequestDeleteCommand.NotifyCanExecuteChanged();
+        ConfirmFileOperationCommand.NotifyCanExecuteChanged();
+        CancelFileOperationCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanManageFiles));
+        OnPropertyChanged(nameof(CanManageSelected));
     }
 
     private void CancelCurrentLoad()

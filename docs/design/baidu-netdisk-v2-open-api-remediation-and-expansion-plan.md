@@ -1,6 +1,6 @@
 # BaiduDiskPlugin V2 开放 API 修正与能力扩展计划
 
-> 计划状态：实施中；G10–G12 已完成，G13–G18 待实施；始终 `publishable=false`
+> 计划状态：实施中；G10–G13 已完成，G14–G18 待实施；始终 `publishable=false`
 > 基线日期：2026-08-30
 > 前置基线：G0–G8 与 V1-A–V1-F 已完成；G9 按产品决定永久跳过
 > 实施原则：先修正现有协议、安全与作用域问题，再补齐基础文件管理能力，最后评审付费和专项能力
@@ -11,7 +11,7 @@
 | G10 | 已完成 | 重新冻结协议、权限、配额与产品边界 | `docs/plan-history/baidu-netdisk/g10-v2-protocol-and-safety-baseline.md` |
 | G11 | 已完成 | 修正 RemoteRoot、路径作用域与上传冲突策略 | `docs/plan-history/baidu-netdisk/g11-v2-root-scope-and-conflict-policy.md` |
 | G12 | 已完成 | 补齐上传路由、大文件分片与下载断点续传 | `docs/plan-history/baidu-netdisk/g12-v2-transfer-protocol-completion.md` |
-| G13 | 待实施 | 新建文件夹及复制、移动、重命名、删除 | `docs/plan-history/baidu-netdisk/g13-v2-file-management.md` |
+| G13 | 已完成 | 新建文件夹及复制、移动、重命名、删除 | `docs/plan-history/baidu-netdisk/g13-v2-file-management.md` |
 | G14 | 待实施 | 文件详情、缩略图、分类视图与账号信息补全 | `docs/plan-history/baidu-netdisk/g14-v2-metadata-and-category-views.md` |
 | G15 | 待实施 | 关键词搜索、递归列表与受控增量索引 | `docs/plan-history/baidu-netdisk/g15-v2-search-and-recursive-index.md` |
 | G16 | 待实施 | 语义搜索能力探测与条件接入 | `docs/plan-history/baidu-netdisk/g16-v2-semantic-search.md` |
@@ -669,9 +669,9 @@ docs/plan-history/baidu-netdisk/
 
 ### 11.3 文件管理
 
-- [ ] 创建文件夹、重命名、复制、移动和删除均限制在 RemoteRoot；
-- [ ] 非法名称和把目录移动到自身子目录在本地拒绝；
-- [ ] 删除和覆盖必须二次确认；
+- [x] 创建文件夹、重命名、复制、移动和删除均限制在 RemoteRoot；
+- [x] 非法名称和把目录移动到自身子目录在本地拒绝；
+- [x] 删除使用内联二次确认；覆盖没有入口，未来开放前仍须新增二次确认；
 - [ ] 批量部分成功逐项展示；
 - [ ] taskid 不会被误报为操作已完成；
 - [ ] 操作成功后目录、选择、详情和搜索缓存一致；
@@ -804,7 +804,7 @@ V2 不得通过删除既有 G0–G8/V1 测试、降低覆盖率或把正式 Adap
 4. [ ] 上传通过 locateupload 取得并验证 HTTPS 主机；
 5. [ ] 普通、会员和超级会员的大文件计划符合当前规则；
 6. [ ] 下载支持安全 Range 续传、远端复核和完整校验；
-7. [ ] 创建文件夹、重命名、复制、移动和删除闭环完成；
+7. [x] 创建文件夹、重命名、复制、移动和删除单选闭环完成；
 8. [ ] 危险操作、部分成功和未知结果具有正确交互；
 9. [ ] 文件详情、缩略图、分类列表和分类计数可用；
 10. [ ] 关键词搜索和递归列表遵守 RemoteRoot、cursor 与频控；

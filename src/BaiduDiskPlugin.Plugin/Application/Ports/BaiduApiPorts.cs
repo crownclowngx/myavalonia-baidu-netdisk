@@ -29,6 +29,12 @@ public interface IBaiduRemoteFileApi
         CancellationToken cancellationToken);
 }
 
+public interface IBaiduFileManagementApi
+{
+    Task<RemoteItem> CreateDirectoryAsync(string accessToken, RemotePath path, RemoteFileConflictPolicy conflictPolicy, CancellationToken cancellationToken);
+    Task<IReadOnlyList<RemoteFileOperationResult>> ExecuteAsync(string accessToken, IReadOnlyList<RemoteFileOperationRequest> requests, CancellationToken cancellationToken);
+}
+
 public interface IBaiduUploadApi
 {
     Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken);

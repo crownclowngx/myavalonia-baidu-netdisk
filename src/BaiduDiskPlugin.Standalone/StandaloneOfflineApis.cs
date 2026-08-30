@@ -9,7 +9,7 @@ namespace BaiduDiskPlugin.Standalone;
 /// Standalone 默认离线 API：目录可预览空态，任何授权或传输都会失败关闭。
 /// 只有开发者显式设置 BAIDU_NETDISK_STANDALONE_REAL_NETWORK=1 才保留真实 HTTP Adapter。
 /// </summary>
-internal sealed class StandaloneOfflineApis : IBaiduOAuthApi, IBaiduAccountApi, IBaiduRemoteFileApi, IBaiduUploadApi, IBaiduDownloadApi
+internal sealed class StandaloneOfflineApis : IBaiduOAuthApi, IBaiduAccountApi, IBaiduRemoteFileApi, IBaiduFileManagementApi, IBaiduUploadApi, IBaiduDownloadApi
 {
     private static InvalidOperationException Disabled() => new("Standalone 真实网络默认关闭，请显式启用开发开关。");
     public Task<DeviceCodeInfo> RequestDeviceCodeAsync(string appKey, CancellationToken cancellationToken) => Task.FromException<DeviceCodeInfo>(Disabled());
@@ -19,6 +19,8 @@ internal sealed class StandaloneOfflineApis : IBaiduOAuthApi, IBaiduAccountApi, 
     public Task<QuotaInfo> GetQuotaAsync(string accessToken, CancellationToken cancellationToken) => Task.FromException<QuotaInfo>(Disabled());
     public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken) =>
         Task.FromResult(new RemotePage([], start, limit, false));
+    public Task<RemoteItem> CreateDirectoryAsync(string accessToken, RemotePath path, RemoteFileConflictPolicy conflictPolicy, CancellationToken cancellationToken) => Task.FromException<RemoteItem>(Disabled());
+    public Task<IReadOnlyList<RemoteFileOperationResult>> ExecuteAsync(string accessToken, IReadOnlyList<RemoteFileOperationRequest> requests, CancellationToken cancellationToken) => Task.FromException<IReadOnlyList<RemoteFileOperationResult>>(Disabled());
     public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken) => Task.FromException<UploadPrecreateResult>(Disabled());
     public Task<UploadRoute> LocateUploadAsync(string accessToken, RemotePath path, string uploadId, CancellationToken cancellationToken) => Task.FromException<UploadRoute>(Disabled());
     public Task<UploadSliceResult> UploadSliceAsync(string accessToken, UploadRoute route, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken) => Task.FromException<UploadSliceResult>(Disabled());
