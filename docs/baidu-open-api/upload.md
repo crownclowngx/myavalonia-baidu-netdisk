@@ -1,10 +1,17 @@
 # 普通文件上传协议
 
-上传链固定为 precreate → slice upload → create：
+上传链固定为 precreate → locateupload → slice upload → create：
 
 1. `POST /rest/2.0/xpan/file?method=precreate`，表单包含 path、size、block_list、rtype。
-2. `POST https://d.pcs.baidu.com/rest/2.0/pcs/superfile2?method=upload`，multipart 包含固定 uploadid、partseq、path 和分片内容。
-3. `POST /rest/2.0/xpan/file?method=create`，表单包含 path、size、uploadid、block_list、rtype。
+2. `GET https://d.pcs.baidu.com/rest/2.0/pcs/file?method=locateupload`，取得短期可用的 HTTPS 上传主机。
+3. `POST https://<locateupload-host>/rest/2.0/pcs/superfile2?method=upload`，multipart 包含固定 uploadid、partseq、path 和分片内容。
+4. `POST /rest/2.0/xpan/file?method=create`，表单包含 path、size、uploadid、block_list、rtype。
 
-开发基线采用 4 MiB 顺序分片；若实施日官方文档给出不同限制，以更新后的冻结事实为准。
+普通账号采用 4 MiB 顺序分片，单文件上限 4 GiB；普通会员允许 16 MiB 分片和 10 GiB 单文件，
+超级会员允许 32 MiB 分片和 20 GiB 单文件。分片总数不得超过 1024；vip_type 映射无法确认时按普通账号
+保守计划。上传路径必须位于配置的 `/apps/{appname}` RemoteRoot。
+
+现行文档中 `rtype=1` 表示路径冲突时自动重命名，`rtype=3` 表示覆盖。插件默认使用自动重命名；覆盖必须
+由用户明确选择并确认。precreate 与 create 使用同一策略，并以 create 的实际返回路径作为完成事实。
+
 分片上传可用同一内容有限重试，create 的未知结果不能盲目重试，必须先 reconcile。
