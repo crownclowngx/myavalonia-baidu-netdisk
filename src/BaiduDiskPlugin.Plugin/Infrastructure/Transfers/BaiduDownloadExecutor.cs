@@ -31,20 +31,38 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
             ?? throw new BaiduApiException(BaiduErrorCategory.Validation, "下载保存路径没有有效目录。");
         Directory.CreateDirectory(directory);
         var temporaryPath = Path.Combine(directory, $".{Path.GetFileName(requestedPath)}.{task.Id:N}.part");
-        TryDelete(temporaryPath);
         try
         {
+            var resumeOffset = File.Exists(temporaryPath) ? new FileInfo(temporaryPath).Length : 0;
+            if (resumeOffset > metadata.Size)
+            {
+                TryDelete(temporaryPath);
+                resumeOffset = 0;
+            }
             // dlink 只存在于本方法栈和 HTTP Adapter 内，不进入任务、日志、异常或最终文件名。
-            await using var source = await session.ExecuteAsync(
-                (token, operationToken) => downloadApi.OpenReadAsync(token, metadata.DownloadUri, operationToken),
+            var opened = await session.ExecuteAsync(
+                (token, operationToken) => downloadApi.OpenReadAsync(token, metadata.DownloadUri, resumeOffset, operationToken),
                 replayAllowed: false,
                 cancellationToken).ConfigureAwait(false);
+            await using var source = opened.Content;
+            var append = opened.IsPartial && opened.StartOffset == resumeOffset && resumeOffset > 0;
             await using var destination = new FileStream(
-                temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize,
+                temporaryPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, BufferSize,
                 FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.WriteThrough);
             using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+            if (append)
+            {
+                await AppendExistingHashAsync(destination, md5, cancellationToken).ConfigureAwait(false);
+                destination.Position = resumeOffset;
+            }
+            else
+            {
+                // 服务端以 200 回退时必须从零覆盖，不能把完整响应追加到旧部分文件后。
+                destination.SetLength(0);
+                resumeOffset = 0;
+            }
             var buffer = new byte[BufferSize];
-            long transferred = 0;
+            long transferred = resumeOffset;
             var stopwatch = Stopwatch.StartNew();
             while (true)
             {
@@ -70,10 +88,23 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
             var publishedPath = PublishWithoutOverwrite(temporaryPath, requestedPath);
             return new TransferExecutionResult(publishedPath);
         }
-        finally
+        catch (BaiduApiException exception) when (exception.Category == BaiduErrorCategory.Integrity)
         {
-            // 失败、取消、校验错误和原子发布异常都不能遗留 .part。
+            // 只有已证明内容不可信时删除部分文件；取消和可重试网络错误保留它供显式重试。
             TryDelete(temporaryPath);
+            throw;
+        }
+    }
+
+    private static async Task AppendExistingHashAsync(Stream stream, IncrementalHash hash, CancellationToken cancellationToken)
+    {
+        stream.Position = 0;
+        var buffer = new byte[BufferSize];
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read == 0) break;
+            hash.AppendData(buffer, 0, read);
         }
     }
 

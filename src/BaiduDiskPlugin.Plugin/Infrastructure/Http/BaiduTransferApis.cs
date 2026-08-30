@@ -35,7 +35,23 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
                 response.ReturnType == 2);
         });
 
-    public Task<UploadSliceResult> UploadSliceAsync(string accessToken, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken) =>
+    public Task<UploadRoute> LocateUploadAsync(string accessToken, RemotePath path, string uploadId, CancellationToken cancellationToken) =>
+        ExecuteAsync(async () =>
+        {
+            var response = await clients.Pcs.Request("rest/2.0/pcs/file")
+                .SetQueryParams(new { method = "locateupload", access_token = accessToken, path = path.Value, uploadid = uploadId })
+                .GetJsonAsync<LocateUploadDto>(cancellationToken: cancellationToken);
+            response.EnsureSuccess();
+            var candidate = response.Servers?.FirstOrDefault() ?? response.Server;
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var server)
+                || server.Scheme != Uri.UriSchemeHttps
+                || !(server.Host.Equals("d.pcs.baidu.com", StringComparison.OrdinalIgnoreCase)
+                     || server.Host.EndsWith(".pcs.baidu.com", StringComparison.OrdinalIgnoreCase)))
+                throw new BaiduApiException(BaiduErrorCategory.Permission, "百度返回了不可信的上传服务地址。");
+            return new UploadRoute(new Uri(server.GetLeftPart(UriPartial.Authority)));
+        });
+
+    public Task<UploadSliceResult> UploadSliceAsync(string accessToken, UploadRoute route, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken) =>
         ExecuteAsync(async () =>
         {
             var streamContent = new StreamContent(content);
@@ -43,7 +59,7 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
             streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             var multipart = new MultipartFormDataContent();
             multipart.Add(streamContent, "file", "slice.bin");
-            var response = await clients.Pcs.Request("rest/2.0/pcs/superfile2")
+            var response = await new FlurlRequest(new Uri(route.Server, "/rest/2.0/pcs/superfile2").AbsoluteUri)
                 .SetQueryParams(new
                 {
                     method = "upload",
@@ -100,6 +116,12 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
         [JsonPropertyName("return_type")] public int ReturnType { get; init; }
     }
 
+    private sealed class LocateUploadDto : ErrorFieldsDto
+    {
+        [JsonPropertyName("servers")] public List<string>? Servers { get; init; }
+        [JsonPropertyName("server")] public string? Server { get; init; }
+    }
+
     private sealed class SliceDto : ErrorFieldsDto
     {
         [JsonPropertyName("md5")] public string? Md5 { get; init; }
@@ -140,26 +162,29 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
                 new Uri(item.Dlink.Required("dlink")));
         });
 
-    public Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => OpenReadFollowingRedirectsAsync(accessToken, downloadUri, cancellationToken));
+    public Task<DownloadOpenResult> OpenReadAsync(string accessToken, Uri downloadUri, long startOffset, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => OpenReadFollowingRedirectsAsync(accessToken, downloadUri, startOffset, cancellationToken));
 
-    private static async Task<Stream> OpenReadFollowingRedirectsAsync(
+    private static async Task<DownloadOpenResult> OpenReadFollowingRedirectsAsync(
         string accessToken,
         Uri downloadUri,
+        long startOffset,
         CancellationToken cancellationToken)
     {
+        if (startOffset < 0) throw new ArgumentOutOfRangeException(nameof(startOffset));
         var current = downloadUri;
         for (var redirectCount = 0; redirectCount <= MaxDownloadRedirects; redirectCount++)
         {
             // 百度返回的 dlink 通常还会跳转到实际 CDN。官方 SDK 通过 Token Transport 给每一跳
             // 都重新注入 access_token；Flurl 的自动重定向既不会复制初始 URL 的查询参数，也不保证
             // 转发请求级 User-Agent。显式处理每一跳可确保最终 CDN 同时收到 Token 和规定的 UA。
-            var response = await current.AbsoluteUri
+            var request = current.AbsoluteUri
                 .WithAutoRedirect(false)
                 .AllowAnyHttpStatus()
                 .WithHeader("User-Agent", "pan.baidu.com")
-                .SetQueryParam("access_token", accessToken)
-                .GetAsync(HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .SetQueryParam("access_token", accessToken);
+            if (startOffset > 0) request = request.WithHeader("Range", $"bytes={startOffset}-");
+            var response = await request.GetAsync(HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
             if (response.StatusCode is >= 300 and <= 399
@@ -177,15 +202,29 @@ internal sealed class BaiduDownloadApi(BaiduFlurlClients clients) : BaiduApiAdap
                 continue;
             }
 
-            if (response.StatusCode != (int)HttpStatusCode.OK)
+            if (response.StatusCode is not ((int)HttpStatusCode.OK or (int)HttpStatusCode.PartialContent))
             {
                 var statusCode = response.StatusCode;
                 response.Dispose();
+                if (statusCode == (int)HttpStatusCode.RequestedRangeNotSatisfiable)
+                    throw new BaiduApiException(BaiduErrorCategory.Integrity, "百度下载范围已失效，需要丢弃部分文件后重试。");
                 throw BaiduApiErrorParser.FromHttpStatus(statusCode);
             }
 
+            var actualStart = 0L;
+            var partial = response.StatusCode == (int)HttpStatusCode.PartialContent;
+            if (partial)
+            {
+                var range = response.ResponseMessage.Content.Headers.ContentRange;
+                if (range?.From is not { } from || from != startOffset)
+                {
+                    response.Dispose();
+                    throw new BaiduApiException(BaiduErrorCategory.Integrity, "百度下载响应的 Content-Range 与请求不一致。");
+                }
+                actualStart = from;
+            }
             var stream = await response.GetStreamAsync().ConfigureAwait(false);
-            return new ResponseOwnedStream(stream, response);
+            return new DownloadOpenResult(new ResponseOwnedStream(stream, response), actualStart, partial);
         }
 
         throw new BaiduApiException(BaiduErrorCategory.TransientNetwork, "百度下载重定向次数超过安全上限。");

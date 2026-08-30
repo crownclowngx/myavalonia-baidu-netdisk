@@ -11,10 +11,12 @@ internal sealed class UploadSubmissionService(
     IBaiduAccountSession session,
     IBaiduTransferCoordinator coordinator,
     IClock clock,
-    IRemotePathScope? pathScope = null)
+    IRemotePathScope? pathScope = null,
+    IUploadPlanFactory? planFactory = null)
     : IUploadSubmissionService
 {
     private readonly IRemotePathScope _pathScope = pathScope ?? new AccountRemotePathScope(session);
+    private readonly IUploadPlanFactory _planFactory = planFactory ?? new UploadPlanFactory();
 
     public async Task<Guid> SubmitAsync(string localPath, RemotePath remoteDirectory, CancellationToken cancellationToken)
     {
@@ -26,6 +28,7 @@ internal sealed class UploadSubmissionService(
         _pathScope.EnsureContains(remoteDirectory);
         var file = new FileInfo(localPath);
         if (!file.Exists) throw new FileNotFoundException("选择的本地文件不存在。", localPath);
+        _planFactory.Create(account, file.Length);
         var remotePath = remoteDirectory.Combine(file.Name);
         _pathScope.EnsureContains(remotePath);
         var now = clock.UtcNow;

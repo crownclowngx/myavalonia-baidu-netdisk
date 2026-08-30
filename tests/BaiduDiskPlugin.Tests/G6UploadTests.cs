@@ -129,7 +129,8 @@ public sealed class G6UploadTests
         var api = new BaiduUploadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
         await using var content = new MemoryStream([1, 2, 3]);
 
-        var result = await api.UploadSliceAsync("token", new RemotePath("/apps/test/中文 文件.bin"), "upload-id", 7, content, 3, CancellationToken.None);
+        var result = await api.UploadSliceAsync("token", new UploadRoute(new Uri("https://d.pcs.baidu.com")),
+            new RemotePath("/apps/test/中文 文件.bin"), "upload-id", 7, content, 3, CancellationToken.None);
 
         Assert.Equal("abc", result.Md5);
         http.ShouldHaveCalled("https://d.pcs.baidu.com/rest/2.0/pcs/superfile2*")
@@ -211,6 +212,9 @@ public sealed class G6UploadTests
         public List<UploadConflictPolicy> ConflictPolicies { get; } = [];
         public int CreateCount;
 
+        public Task<UploadRoute> LocateUploadAsync(string accessToken, RemotePath path, string uploadId, CancellationToken cancellationToken) =>
+            Task.FromResult(new UploadRoute(new Uri("https://d.pcs.baidu.com")));
+
         public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken)
         {
             ConflictPolicies.Add(conflictPolicy);
@@ -219,7 +223,7 @@ public sealed class G6UploadTests
             return Task.FromResult(new UploadPrecreateResult("upload-id", MissingParts ?? Enumerable.Range(0, blockMd5.Count).ToArray(), RapidUpload));
         }
 
-        public async Task<UploadSliceResult> UploadSliceAsync(string accessToken, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken)
+        public async Task<UploadSliceResult> UploadSliceAsync(string accessToken, UploadRoute route, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken)
         {
             using var memory = new MemoryStream();
             await content.CopyToAsync(memory, cancellationToken);

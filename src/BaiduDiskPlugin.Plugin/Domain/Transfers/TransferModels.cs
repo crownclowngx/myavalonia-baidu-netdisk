@@ -40,6 +40,12 @@ public sealed record UploadSliceResult(string Md5);
 
 public sealed record UploadedFile(long FileSystemId, RemotePath Path, long Size, string? Md5);
 
+/// <summary>根据账号等级冻结的单次上传边界。</summary>
+public sealed record UploadPlan(int PartSize, long MaximumFileSize, int MaximumParts);
+
+/// <summary>locateupload 返回并通过安全校验的短期上传服务地址。</summary>
+public sealed record UploadRoute(Uri Server);
+
 /// <summary>
 /// 下载执行所需的最小远端事实。
 /// </summary>
@@ -49,6 +55,9 @@ public sealed record UploadedFile(long FileSystemId, RemotePath Path, long Size,
 /// 会让本来具备 fs_id、大小和 dlink 的合法响应被错误拒绝，因此这里刻意只保留校验与下载真正需要的字段。
 /// </remarks>
 public sealed record DownloadMetadata(long FileSystemId, long Size, string? Md5, Uri DownloadUri);
+
+/// <summary>下载响应及服务端实际接受的起点；内容流由调用方负责释放。</summary>
+public sealed record DownloadOpenResult(Stream Content, long StartOffset, bool IsPartial);
 
 /// <summary>集中判断百度返回的字符串能否作为标准 MD5 摘要参与完整性校验。</summary>
 internal static class Md5Digest

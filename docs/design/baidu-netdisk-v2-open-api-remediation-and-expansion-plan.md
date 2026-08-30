@@ -1,6 +1,6 @@
 # BaiduDiskPlugin V2 开放 API 修正与能力扩展计划
 
-> 计划状态：实施中；G10–G11 已完成，G12–G18 待实施；始终 `publishable=false`
+> 计划状态：实施中；G10–G12 已完成，G13–G18 待实施；始终 `publishable=false`
 > 基线日期：2026-08-30
 > 前置基线：G0–G8 与 V1-A–V1-F 已完成；G9 按产品决定永久跳过
 > 实施原则：先修正现有协议、安全与作用域问题，再补齐基础文件管理能力，最后评审付费和专项能力
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | G10 | 已完成 | 重新冻结协议、权限、配额与产品边界 | `docs/plan-history/baidu-netdisk/g10-v2-protocol-and-safety-baseline.md` |
 | G11 | 已完成 | 修正 RemoteRoot、路径作用域与上传冲突策略 | `docs/plan-history/baidu-netdisk/g11-v2-root-scope-and-conflict-policy.md` |
-| G12 | 待实施 | 补齐上传路由、大文件分片与下载断点续传 | `docs/plan-history/baidu-netdisk/g12-v2-transfer-protocol-completion.md` |
+| G12 | 已完成 | 补齐上传路由、大文件分片与下载断点续传 | `docs/plan-history/baidu-netdisk/g12-v2-transfer-protocol-completion.md` |
 | G13 | 待实施 | 新建文件夹及复制、移动、重命名、删除 | `docs/plan-history/baidu-netdisk/g13-v2-file-management.md` |
 | G14 | 待实施 | 文件详情、缩略图、分类视图与账号信息补全 | `docs/plan-history/baidu-netdisk/g14-v2-metadata-and-category-views.md` |
 | G15 | 待实施 | 关键词搜索、递归列表与受控增量索引 | `docs/plan-history/baidu-netdisk/g15-v2-search-and-recursive-index.md` |
@@ -659,13 +659,13 @@ docs/plan-history/baidu-netdisk/
 - [x] 默认上传冲突为安全自动重命名；
 - [x] 未确认时不会发送覆盖策略；
 - [x] precreate/create 策略一致，并消费、持久化实际返回路径；
-- [ ] locateupload 只接受安全官方 HTTPS 主机；
-- [ ] 普通/VIP/SVIP 分片与总大小边界正确；
-- [ ] 超过 1024 分片在读取前失败；
-- [ ] Range 起点、206 和 Content-Range 正确；
-- [ ] 200 回退、416、dlink 过期和远端变化安全处理；
-- [ ] 完成下载仍通过全文件长度、MD5 和原子发布；
-- [ ] 清理部分文件不会删除已完成文件。
+- [x] locateupload 只接受安全官方 HTTPS 主机；
+- [x] 普通/VIP/SVIP 分片与总大小边界正确；
+- [x] 超过 1024 分片在读取前失败；
+- [x] Range 起点、206 和 Content-Range 正确；
+- [x] 200 回退、416、dlink 过期和远端变化安全处理；
+- [x] 完成下载仍通过全文件长度、MD5 和原子发布；
+- [x] 清理部分文件不会删除已完成文件。
 
 ### 11.3 文件管理
 

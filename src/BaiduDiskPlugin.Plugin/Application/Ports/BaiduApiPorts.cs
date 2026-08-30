@@ -32,12 +32,13 @@ public interface IBaiduRemoteFileApi
 public interface IBaiduUploadApi
 {
     Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken);
-    Task<UploadSliceResult> UploadSliceAsync(string accessToken, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken);
+    Task<UploadRoute> LocateUploadAsync(string accessToken, RemotePath path, string uploadId, CancellationToken cancellationToken);
+    Task<UploadSliceResult> UploadSliceAsync(string accessToken, UploadRoute route, RemotePath path, string uploadId, int partIndex, Stream content, long contentLength, CancellationToken cancellationToken);
     Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken);
 }
 
 public interface IBaiduDownloadApi
 {
     Task<DownloadMetadata> GetMetadataAsync(string accessToken, long fileSystemId, CancellationToken cancellationToken);
-    Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken);
+    Task<DownloadOpenResult> OpenReadAsync(string accessToken, Uri downloadUri, long startOffset, CancellationToken cancellationToken);
 }

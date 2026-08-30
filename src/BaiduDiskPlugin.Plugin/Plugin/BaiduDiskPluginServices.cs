@@ -50,6 +50,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<IBaiduTransferCoordinator>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferRuntimeLifecycle>(provider => provider.GetRequiredService<BaiduTransferCoordinator>());
         services.AddSingleton<ITransferSubmissionService, TransferSubmissionService>();
+        services.AddSingleton<IUploadPlanFactory, UploadPlanFactory>();
         services.AddSingleton<IUploadSubmissionService, UploadSubmissionService>();
         services.AddSingleton<IDownloadSubmissionService, DownloadSubmissionService>();
         services.AddTransient<ILocalFilePicker, AvaloniaLocalFilePicker>();

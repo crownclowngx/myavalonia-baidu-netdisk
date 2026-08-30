@@ -98,7 +98,7 @@ public sealed class G7DownloadTests
     }
 
     [Fact]
-    public async Task 取消会清理临时文件且不发布最终文件()
+    public async Task 取消会保留受任务命名的临时文件且不发布最终文件()
     {
         using var directory = new TemporaryDirectory();
         using var cancellation = new CancellationTokenSource();
@@ -110,7 +110,7 @@ public sealed class G7DownloadTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executor.ExecuteAsync(TaskFor(target, content), new CaptureProgress(), cancellation.Token));
 
         Assert.False(File.Exists(target));
-        Assert.Empty(Directory.GetFiles(directory.Path, "*.part"));
+        Assert.Single(Directory.GetFiles(directory.Path, "*.part"));
     }
 
     [Fact]
@@ -133,13 +133,33 @@ public sealed class G7DownloadTests
     }
 
     [Fact]
+    public async Task 可信Part在显式重试时从已有长度继续并完成全文件校验()
+    {
+        using var directory = new TemporaryDirectory();
+        var content = CreateContent(300_000);
+        var target = Path.Combine(directory.Path, "resume.bin");
+        var task = TaskFor(target, content);
+        var part = Path.Combine(directory.Path, $".{Path.GetFileName(target)}.{task.Id:N}.part");
+        await File.WriteAllBytesAsync(part, content[..100_000]);
+        var api = new RecordingDownloadApi(content);
+        var executor = new BaiduDownloadExecutor(new AuthenticatedSession(), api);
+
+        await executor.ExecuteAsync(task, new CaptureProgress(), CancellationToken.None);
+
+        Assert.Equal([100_000L], api.RequestedOffsets);
+        Assert.Equal(content, await File.ReadAllBytesAsync(target));
+        Assert.False(File.Exists(part));
+    }
+
+    [Fact]
     public async Task 下载适配器固定UserAgent并只在请求期注入Token()
     {
         using var http = new HttpTest();
         http.RespondWith("payload");
         var api = new BaiduDownloadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
-        await using var stream = await api.OpenReadAsync("access-secret", new Uri("https://download.test/file?dlink=one-time"), CancellationToken.None);
+        var opened = await api.OpenReadAsync("access-secret", new Uri("https://download.test/file?dlink=one-time"), 0, CancellationToken.None);
+        await using var stream = opened.Content;
         using var reader = new StreamReader(stream);
         Assert.Equal("payload", await reader.ReadToEndAsync());
         http.ShouldHaveCalled("https://download.test/file*")
@@ -183,7 +203,7 @@ public sealed class G7DownloadTests
         var api = new BaiduDownloadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
         var exception = await Assert.ThrowsAsync<BaiduApiException>(() =>
-            api.OpenReadAsync("access-secret", new Uri("https://download.test/download-secret"), CancellationToken.None));
+            api.OpenReadAsync("access-secret", new Uri("https://download.test/download-secret"), 0, CancellationToken.None));
 
         Assert.DoesNotContain("access-secret", exception.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("download-secret", exception.ToString(), StringComparison.Ordinal);
@@ -195,7 +215,8 @@ public sealed class G7DownloadTests
         await using var server = new RedirectLoopbackServer("redirect-payload");
         var api = new BaiduDownloadApi(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
-        await using var stream = await api.OpenReadAsync("access-secret", server.StartUri, CancellationToken.None);
+        var opened = await api.OpenReadAsync("access-secret", server.StartUri, 0, CancellationToken.None);
+        await using var stream = opened.Content;
         using var reader = new StreamReader(stream);
         Assert.Equal("redirect-payload", await reader.ReadToEndAsync());
         await server.Completion.WaitAsync(TimeSpan.FromSeconds(2));
@@ -283,6 +304,7 @@ public sealed class G7DownloadTests
         public bool FailFirstOpen { get; init; }
         public int MetadataCount;
         public int OpenCount;
+        public List<long> RequestedOffsets { get; } = [];
         public TrackingMemoryStream? Stream;
         public Task<DownloadMetadata> GetMetadataAsync(string accessToken, long fileSystemId, CancellationToken cancellationToken)
         {
@@ -290,12 +312,14 @@ public sealed class G7DownloadTests
             return Task.FromResult(new DownloadMetadata(fileSystemId, MetadataSize, MetadataMd5,
                 new Uri($"https://download.test/download-secret-{call}")));
         }
-        public Task<Stream> OpenReadAsync(string accessToken, Uri downloadUri, CancellationToken cancellationToken)
+        public Task<DownloadOpenResult> OpenReadAsync(string accessToken, Uri downloadUri, long startOffset, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref OpenCount);
+            RequestedOffsets.Add(startOffset);
             if (FailFirstOpen && call == 1) throw new HttpRequestException("链接已过期。");
-            Stream = CancelSource is null ? new TrackingMemoryStream(content) : new CancelAfterFirstReadStream(content, CancelSource);
-            return Task.FromResult<Stream>(Stream);
+            var remaining = content[(int)Math.Min(startOffset, content.Length)..];
+            Stream = CancelSource is null ? new TrackingMemoryStream(remaining) : new CancelAfterFirstReadStream(remaining, CancelSource);
+            return Task.FromResult(new DownloadOpenResult(Stream, startOffset, startOffset > 0));
         }
     }
 
