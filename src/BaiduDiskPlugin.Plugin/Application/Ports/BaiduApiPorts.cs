@@ -42,6 +42,28 @@ public interface IBaiduFileMetadataApi
     Task<RemoteCategoryCounts> GetCategoryCountsAsync(string accessToken, RemotePath root, CancellationToken cancellationToken);
 }
 
+public interface IBaiduFileSearchApi
+{
+    Task<RemoteSearchPage> SearchAsync(
+        string accessToken,
+        RemotePath directory,
+        string keyword,
+        bool recursive,
+        RemoteFileCategory? category,
+        int page,
+        int limit,
+        CancellationToken cancellationToken);
+
+    Task<RemoteListAllPage> ListAllAsync(
+        string accessToken,
+        RemotePath root,
+        long cursor,
+        int limit,
+        DateTimeOffset? createdAfter,
+        DateTimeOffset? modifiedAfter,
+        CancellationToken cancellationToken);
+}
+
 public interface IBaiduUploadApi
 {
     Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken);

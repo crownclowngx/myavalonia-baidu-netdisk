@@ -189,6 +189,27 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
+    public async Task 连续搜索只展示最后一次关键字结果()
+    {
+        var searches = new ControlledSearchQueries();
+        using var document = CreateDocument(new FakeSession(true, "/apps/test"), new ImmediateFileApi(), searchQueries: searches);
+        document.SearchKeyword = "旧关键字";
+        var firstExecution = document.SearchCommand.ExecuteAsync(null);
+        var first = await searches.TakeAsync();
+
+        document.SearchKeyword = "新关键字";
+        var secondExecution = document.SearchCommand.ExecuteAsync(null);
+        var second = await searches.TakeAsync();
+        second.Complete("new.txt");
+        await secondExecution;
+        first.Complete("old.txt");
+        await firstExecution;
+
+        Assert.Equal("new.txt", Assert.Single(document.Items).Name);
+        Assert.Equal(DriveContentMode.KeywordSearch, document.ContentMode);
+    }
+
+    [Fact]
     public async Task 浏览命令覆盖目录分页排序空态与错误态()
     {
         var api = new ScenarioFileApi();
@@ -388,11 +409,12 @@ public sealed class G4DriveBrowserTests
         IDownloadSubmissionService? download = null,
         IClipboardService? clipboard = null,
         IRemoteFileCommandService? fileCommands = null,
-        IRemoteMetadataQueryService? metadataQueries = null) =>
+        IRemoteMetadataQueryService? metadataQueries = null,
+        IRemoteSearchService? searchQueries = null) =>
         new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
             picker ?? new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
             savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard,
-            fileCommands: fileCommands, metadataQueries: metadataQueries);
+            fileCommands: fileCommands, metadataQueries: metadataQueries, searchQueries: searchQueries);
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -523,6 +545,35 @@ public sealed class G4DriveBrowserTests
         public ValueTask<DetailsCall> TakeAsync() => _calls.Reader.ReadAsync();
         public Task<RemotePage> ListCategoryAsync(RemoteFileCategory category, string? extension, int start, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<RemoteCategoryCounts> GetCategoryCountsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class ControlledSearchQueries : IRemoteSearchService
+    {
+        private readonly System.Threading.Channels.Channel<SearchCall> _calls = System.Threading.Channels.Channel.CreateUnbounded<SearchCall>();
+        public RemoteSessionIndexSnapshot? CurrentIndex => null;
+
+        public Task<RemoteSearchPage> SearchAsync(RemotePath directory, string keyword, bool recursive, RemoteFileCategory? category,
+            int page, int limit, CancellationToken cancellationToken)
+        {
+            var call = new SearchCall(directory, keyword, page, limit);
+            _calls.Writer.TryWrite(call);
+            return call.Task;
+        }
+
+        public ValueTask<SearchCall> TakeAsync() => _calls.Reader.ReadAsync();
+        public Task<RemoteSessionIndexSnapshot> BuildNextIndexPageAsync(int limit, DateTimeOffset? createdAfter, DateTimeOffset? modifiedAfter, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public IReadOnlyList<RemoteItem> SearchIndex(string keyword) => [];
+        public void InvalidateIndex() { }
+    }
+
+    private sealed class SearchCall(RemotePath directory, string keyword, int page, int limit)
+    {
+        private readonly TaskCompletionSource<RemoteSearchPage> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public RemotePath Directory { get; } = directory;
+        public string Keyword { get; } = keyword;
+        public Task<RemoteSearchPage> Task => _completion.Task;
+        public void Complete(string name) => _completion.TrySetResult(new RemoteSearchPage(
+            [Item($"/apps/test/{name}", name)], page, limit, false));
     }
 
     private sealed class DetailsCall(RemoteItem item)

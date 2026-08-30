@@ -16,6 +16,7 @@ namespace BaiduDiskPlugin.Features.DriveBrowser;
 public enum DriveBrowserState { Idle, AuthenticationRequired, Loading, Ready, Empty, Faulted }
 public enum DriveNoticeKind { Information, Error }
 public enum DriveFileOperation { None, CreateDirectory, Rename, Copy, Move, Delete }
+public enum DriveContentMode { Directory, Category, KeywordSearch, SessionIndex }
 public sealed record BreadcrumbItem(string DisplayName, RemotePath Path);
 internal sealed record DriveLocation(RemotePath Path, int Start);
 internal enum DriveNavigationMode { Replace, PushHistory, Back }
@@ -63,6 +64,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly IRemotePathScope _pathScope;
     private readonly IRemoteFileCommandService? _fileCommands;
     private readonly IRemoteMetadataQueryService? _metadataQueries;
+    private readonly IRemoteSearchService? _searchQueries;
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
     private readonly List<DriveLocation> _backStack = [];
     private CancellationTokenSource? _loadCancellation;
@@ -87,7 +89,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         IClipboardService? clipboard = null,
         IRemotePathScope? pathScope = null,
         IRemoteFileCommandService? fileCommands = null,
-        IRemoteMetadataQueryService? metadataQueries = null)
+        IRemoteMetadataQueryService? metadataQueries = null,
+        IRemoteSearchService? searchQueries = null)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -103,6 +106,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _pathScope = pathScope ?? new AccountRemotePathScope(accountSession);
         _fileCommands = fileCommands;
         _metadataQueries = metadataQueries;
+        _searchQueries = searchQueries;
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
@@ -134,6 +138,14 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         CancelFileOperationCommand = new RelayCommand(CancelFileOperation, () => IsFileOperationPending);
         ShowCategoryCommand = new AsyncRelayCommand<RemoteFileCategory>(ShowCategoryAsync, _ => CanLoad() && _metadataQueries is not null);
         ShowDirectoryViewCommand = new AsyncRelayCommand(ShowDirectoryViewAsync, () => ActiveCategory is not null && CanLoad());
+        SearchCommand = new AsyncRelayCommand(
+            () => LoadSearchAsync(1, CancellationToken.None),
+            () => CanSearch,
+            AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        ClearSearchCommand = new AsyncRelayCommand(ShowDirectoryViewAsync, () => ContentMode is DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex && CanLoad());
+        BuildIndexCommand = new AsyncRelayCommand(BuildIndexAsync, () => CanSearch);
+        SearchIndexCommand = new RelayCommand(SearchCurrentIndex, () => CanSearch && _searchQueries?.CurrentIndex is not null);
+        OpenContainingDirectoryCommand = new AsyncRelayCommand(OpenContainingDirectoryAsync, () => CanOpenContainingDirectory);
 
         _accountSession.Changed += OnAccountChanged;
         _directoryChanges.Changed += OnRemoteDirectoryChanged;
@@ -143,6 +155,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public DocumentPresentationState Presentation => _presentation;
     public event EventHandler? PresentationChanged;
     public ReadOnlyObservableCollection<RemoteItemRowViewModel> Items { get; }
+    public IReadOnlyList<RemoteFileCategory> SearchCategories { get; } = Enum.GetValues<RemoteFileCategory>();
 
     [ObservableProperty] private AccountSnapshot? _account;
     [ObservableProperty] private RemotePath _currentPath = RemotePath.Root;
@@ -165,6 +178,12 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private RemoteFileCategory? _activeCategory;
     [ObservableProperty] private string _categoryCountsText = string.Empty;
     [ObservableProperty] private string _categoryExtensionFilter = string.Empty;
+    [ObservableProperty] private DriveContentMode _contentMode;
+    [ObservableProperty] private string _searchKeyword = string.Empty;
+    [ObservableProperty] private bool _searchInApplicationRoot = true;
+    [ObservableProperty] private bool _searchRecursively = true;
+    [ObservableProperty] private RemoteFileCategory? _searchCategory;
+    [ObservableProperty] private string _indexStatusText = "会话索引尚未建立";
 
     public bool IsAuthenticated => Account is not null;
     public bool IsLoading => State == DriveBrowserState.Loading;
@@ -202,7 +221,19 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     };
     public bool HasSelectedDetails => SelectedDetails is not null;
     public bool IsCategoryView => ActiveCategory is not null;
-    public string ActiveViewText => ActiveCategory is { } category ? CategoryName(category) : "目录";
+    public bool IsSearchView => ContentMode == DriveContentMode.KeywordSearch;
+    public bool IsIndexView => ContentMode == DriveContentMode.SessionIndex;
+    public bool CanSearch => _searchQueries is not null && IsAuthenticated && !string.IsNullOrWhiteSpace(SearchKeyword);
+    public bool CanOpenContainingDirectory => IsAuthenticated && !IsLoading
+        && ContentMode is (DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex)
+        && SelectedItem is not null;
+    public string ActiveViewText => ContentMode switch
+    {
+        DriveContentMode.Category when ActiveCategory is { } category => CategoryName(category),
+        DriveContentMode.KeywordSearch => "关键词搜索",
+        DriveContentMode.SessionIndex => "会话索引",
+        _ => "目录"
+    };
     public string DetailsSummary => SelectedDetails is null ? string.Empty
         : $"创建：{SelectedDetails.CreatedAt.LocalDateTime:yyyy-MM-dd HH:mm} · 修改：{SelectedDetails.ModifiedAt.LocalDateTime:yyyy-MM-dd HH:mm}"
           + (SelectedDetails.Width is { } width && SelectedDetails.Height is { } height ? $" · {width}×{height}" : string.Empty)
@@ -253,6 +284,11 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public IRelayCommand CancelFileOperationCommand { get; }
     public IAsyncRelayCommand<RemoteFileCategory> ShowCategoryCommand { get; }
     public IAsyncRelayCommand ShowDirectoryViewCommand { get; }
+    public IAsyncRelayCommand SearchCommand { get; }
+    public IAsyncRelayCommand ClearSearchCommand { get; }
+    public IAsyncRelayCommand BuildIndexCommand { get; }
+    public IRelayCommand SearchIndexCommand { get; }
+    public IAsyncRelayCommand OpenContainingDirectoryCommand { get; }
 
     public async ValueTask InitializeAsync(DocumentActivation activation, CancellationToken cancellationToken)
     {
@@ -287,6 +323,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         CopySelectedPathCommand.NotifyCanExecuteChanged();
         ClearSelectionCommand.NotifyCanExecuteChanged();
         NotifyFileOperationCommands();
+        OnPropertyChanged(nameof(CanOpenContainingDirectory));
+        OpenContainingDirectoryCommand.NotifyCanExecuteChanged();
         StartDetailsLoad(value?.Model);
     }
 
@@ -341,20 +379,49 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         ShowDirectoryViewCommand.NotifyCanExecuteChanged();
     }
 
+    partial void OnContentModeChanged(DriveContentMode value)
+    {
+        OnPropertyChanged(nameof(IsSearchView));
+        OnPropertyChanged(nameof(IsIndexView));
+        OnPropertyChanged(nameof(ActiveViewText));
+        OnPropertyChanged(nameof(CanOpenContainingDirectory));
+        ClearSearchCommand.NotifyCanExecuteChanged();
+        OpenContainingDirectoryCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSearchKeywordChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanSearch));
+        SearchCommand.NotifyCanExecuteChanged();
+        BuildIndexCommand.NotifyCanExecuteChanged();
+        SearchIndexCommand.NotifyCanExecuteChanged();
+    }
+
     private bool CanLoad() => IsAuthenticated && !IsLoading;
-    private Task RefreshAsync() => ActiveCategory is { } category
-        ? LoadCategoryAsync(category, Start, CancellationToken.None)
-        : LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None);
+    private Task RefreshAsync() => ContentMode switch
+    {
+        DriveContentMode.Category when ActiveCategory is { } category => LoadCategoryAsync(category, Start, CancellationToken.None),
+        DriveContentMode.KeywordSearch => LoadSearchAsync(Start / Math.Max(1, Limit) + 1, CancellationToken.None),
+        DriveContentMode.SessionIndex => RefreshIndexAsync(),
+        _ => LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None)
+    };
+    private Task RefreshIndexAsync() { SearchCurrentIndex(); return Task.CompletedTask; }
     private Task GoUpAsync() => CurrentPath != _remoteRoot && CurrentPath.Parent is { } parent
         ? LoadAsync(parent, 0, DriveNavigationMode.PushHistory, CancellationToken.None)
         : Task.CompletedTask;
     private Task OpenSelectedFolderAsync() => SelectedItem?.Model is { IsDirectory: true } item ? LoadAsync(item.Path, 0, DriveNavigationMode.PushHistory, CancellationToken.None) : Task.CompletedTask;
-    private Task NextPageAsync() => ActiveCategory is { } category
-        ? LoadCategoryAsync(category, Start + Limit, CancellationToken.None)
-        : LoadAsync(CurrentPath, Start + Limit, DriveNavigationMode.Replace, CancellationToken.None);
-    private Task PreviousPageAsync() => ActiveCategory is { } category
-        ? LoadCategoryAsync(category, Math.Max(0, Start - Limit), CancellationToken.None)
-        : LoadAsync(CurrentPath, Math.Max(0, Start - Limit), DriveNavigationMode.Replace, CancellationToken.None);
+    private Task NextPageAsync() => ContentMode switch
+    {
+        DriveContentMode.Category when ActiveCategory is { } category => LoadCategoryAsync(category, Start + Limit, CancellationToken.None),
+        DriveContentMode.KeywordSearch => LoadSearchAsync(Start / Math.Max(1, Limit) + 2, CancellationToken.None),
+        _ => LoadAsync(CurrentPath, Start + Limit, DriveNavigationMode.Replace, CancellationToken.None)
+    };
+    private Task PreviousPageAsync() => ContentMode switch
+    {
+        DriveContentMode.Category when ActiveCategory is { } category => LoadCategoryAsync(category, Math.Max(0, Start - Limit), CancellationToken.None),
+        DriveContentMode.KeywordSearch => LoadSearchAsync(Math.Max(1, Start / Math.Max(1, Limit)), CancellationToken.None),
+        _ => LoadAsync(CurrentPath, Math.Max(0, Start - Limit), DriveNavigationMode.Replace, CancellationToken.None)
+    };
     private Task NavigateBreadcrumbAsync(RemotePath? path) => path is null ? Task.CompletedTask : LoadAsync(path, 0, DriveNavigationMode.PushHistory, CancellationToken.None);
 
     private Task GoBackAsync()
@@ -506,6 +573,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private Task ShowDirectoryViewAsync()
     {
         ActiveCategory = null;
+        ContentMode = DriveContentMode.Directory;
         return LoadAsync(CurrentPath, 0, DriveNavigationMode.Replace, CancellationToken.None);
     }
 
@@ -524,6 +592,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             _dispatcher.Post(() =>
             {
                 ActiveCategory = category;
+                ContentMode = DriveContentMode.Category;
                 Start = page.Start;
                 HasNextPage = page.HasMore;
                 SelectedItem = null;
@@ -540,6 +609,92 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         {
             if (generation == Volatile.Read(ref _loadGeneration)) _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
         }
+    }
+
+    private async Task LoadSearchAsync(int pageNumber, CancellationToken callerCancellation)
+    {
+        if (_searchQueries is null || !IsAuthenticated || _disposed || _lifetime.IsClosing) return;
+        CancelCurrentLoad();
+        var generation = Interlocked.Increment(ref _loadGeneration);
+        _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(callerCancellation, _lifetime.ClosingToken);
+        var token = _loadCancellation.Token;
+        _dispatcher.Post(() => SetState(DriveBrowserState.Loading, "正在搜索应用目录"));
+        try
+        {
+            // 短延迟只合并用户连续触发的搜索命令；取消旧请求和 generation 校验共同阻止迟到结果覆盖新关键字。
+            await Task.Delay(TimeSpan.FromMilliseconds(250), token).ConfigureAwait(false);
+            var directory = SearchInApplicationRoot ? _remoteRoot : CurrentPath;
+            var result = await _searchQueries.SearchAsync(directory, SearchKeyword, SearchRecursively, SearchCategory, pageNumber, Limit, token).ConfigureAwait(false);
+            if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested || _lifetime.IsClosing) return;
+            _dispatcher.Post(() =>
+            {
+                ActiveCategory = null;
+                ContentMode = DriveContentMode.KeywordSearch;
+                Start = (result.Page - 1) * result.Limit;
+                HasNextPage = result.HasMore;
+                ReplaceVisibleItems(result.Items, result.Items.Count == 0 ? "没有匹配的文件。" : $"找到 {result.Items.Count} 个结果。");
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException or ArgumentException)
+        {
+            if (generation == Volatile.Read(ref _loadGeneration)) _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
+        }
+    }
+
+    private async Task BuildIndexAsync()
+    {
+        if (_searchQueries is null) return;
+        try
+        {
+            var snapshot = await _searchQueries.BuildNextIndexPageAsync(Limit, null, null, _lifetime.ClosingToken).ConfigureAwait(false);
+            _dispatcher.Post(() =>
+            {
+                IndexStatusText = snapshot.HasMore
+                    ? $"已索引 {snapshot.Items.Count} 项，可继续获取下一页"
+                    : $"索引完成，共 {snapshot.Items.Count} 项";
+                SearchCurrentIndex();
+                SearchIndexCommand.NotifyCanExecuteChanged();
+            });
+        }
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException or ArgumentException)
+        {
+            _dispatcher.Post(() => SetNotice(exception.Message, DriveNoticeKind.Error));
+        }
+    }
+
+    private void SearchCurrentIndex()
+    {
+        if (_searchQueries is null) return;
+        try
+        {
+            var results = _searchQueries.SearchIndex(SearchKeyword);
+            ActiveCategory = null;
+            ContentMode = DriveContentMode.SessionIndex;
+            Start = 0;
+            HasNextPage = false;
+            ReplaceVisibleItems(results, results.Count == 0 ? "会话索引中没有匹配项。" : $"会话索引命中 {results.Count} 项。");
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            SetNotice(exception.Message, DriveNoticeKind.Error);
+        }
+    }
+
+    private Task OpenContainingDirectoryAsync()
+    {
+        var parent = SelectedItem?.Model.Path.Parent;
+        return parent is null ? Task.CompletedTask : LoadAsync(parent, 0, DriveNavigationMode.PushHistory, CancellationToken.None);
+    }
+
+    private void ReplaceVisibleItems(IReadOnlyList<RemoteItem> items, string message)
+    {
+        SelectedItem = null;
+        _items.Clear();
+        foreach (var item in items) _items.Add(new RemoteItemRowViewModel(item));
+        SetState(_items.Count == 0 ? DriveBrowserState.Empty : DriveBrowserState.Ready, message);
+        OnPropertyChanged(nameof(PageText));
+        NotifyCommands();
     }
 
     private void StartDetailsLoad(RemoteItem? item)
@@ -604,6 +759,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         // 在发起 HTTP 前统一校验，既避免遗漏某个 UI 命令，也阻止服务端异常数据把用户带出应用目录。
         _pathScope.EnsureContains(path);
         ActiveCategory = null;
+        ContentMode = DriveContentMode.Directory;
         if (!IsAuthenticated || _disposed || _lifetime.IsClosing) return;
         CancelCurrentLoad();
         var generation = Interlocked.Increment(ref _loadGeneration);
@@ -680,6 +836,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private void OnRemoteDirectoryChanged(object? sender, RemoteDirectoryChanged change)
     {
+        _searchQueries?.InvalidateIndex();
         if (_disposed || change.Directory != CurrentPath) return;
         _dispatcher.Post(() =>
         {
@@ -691,6 +848,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     {
         var nextRoot = ResolveRemoteRoot(snapshot);
         var rootChanged = nextRoot != _remoteRoot;
+        var accountIdentityChanged = Account?.AccountId != snapshot.Account?.AccountId
+            || Account?.Generation != snapshot.Account?.Generation;
         _remoteRoot = nextRoot;
         OnPropertyChanged(nameof(RemoteRoot));
         Account = snapshot.Account;
@@ -702,8 +861,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         OnPropertyChanged(nameof(QuotaExpiryText));
         LoginCommand.NotifyCanExecuteChanged();
         LogoutCommand.NotifyCanExecuteChanged();
-        if (snapshot.Account is null || rootChanged || !_pathScope.Contains(CurrentPath))
+        if (snapshot.Account is null || rootChanged || accountIdentityChanged || !_pathScope.Contains(CurrentPath))
         {
+            CancelCurrentLoad();
             _items.Clear();
             _backStack.Clear();
             CurrentPath = _remoteRoot;
@@ -769,6 +929,11 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         CopySelectedPathCommand.NotifyCanExecuteChanged();
         ShowCategoryCommand.NotifyCanExecuteChanged();
         ShowDirectoryViewCommand.NotifyCanExecuteChanged();
+        SearchCommand.NotifyCanExecuteChanged();
+        ClearSearchCommand.NotifyCanExecuteChanged();
+        BuildIndexCommand.NotifyCanExecuteChanged();
+        SearchIndexCommand.NotifyCanExecuteChanged();
+        OpenContainingDirectoryCommand.NotifyCanExecuteChanged();
         NotifyFileOperationCommands();
     }
 
