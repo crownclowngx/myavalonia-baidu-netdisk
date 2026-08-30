@@ -1,6 +1,6 @@
 # BaiduDiskPlugin V2 开放 API 修正与能力扩展计划
 
-> 计划状态：实施中；G10–G16 已完成，G17–G18 待实施；始终 `publishable=false`
+> 计划状态：实施中；G10–G17 已完成，G18 待实施；始终 `publishable=false`
 > 基线日期：2026-08-30
 > 前置基线：G0–G8 与 V1-A–V1-F 已完成；G9 按产品决定永久跳过
 > 实施原则：先修正现有协议、安全与作用域问题，再补齐基础文件管理能力，最后评审付费和专项能力
@@ -15,7 +15,7 @@
 | G14 | 已完成 | 文件详情、缩略图、分类视图与账号信息补全 | `docs/plan-history/baidu-netdisk/g14-v2-metadata-and-category-views.md` |
 | G15 | 已完成 | 关键词搜索、递归列表与受控增量索引 | `docs/plan-history/baidu-netdisk/g15-v2-search-and-recursive-index.md` |
 | G16 | 已完成 | 语义搜索能力探测与条件接入 | `docs/plan-history/baidu-netdisk/g16-v2-semantic-search.md` |
-| G17 | 待实施 | 分享、最近、媒体、图片、特权与 AI 能力决策 | `docs/plan-history/baidu-netdisk/g17-v2-gated-capability-decision.md` |
+| G17 | 已完成 | 分享、最近、媒体、图片、特权与 AI 能力决策 | `docs/plan-history/baidu-netdisk/g17-v2-gated-capability-decision.md` |
 | G18 | 待实施 | V2 UI、Standalone、测试、文档与安全封板 | `docs/plan-history/baidu-netdisk/g18-v2-closure.md` |
 
 本文是 G0–G8 基础能力与 V1 交互改造之后的 V2 总计划。V2 不推翻已完成的账号会话、Document、
@@ -809,7 +809,7 @@ V2 不得通过删除既有 G0–G8/V1 测试、降低覆盖率或把正式 Adap
 9. [x] 文件详情、缩略图 URL、分类列表和分类计数可用；
 10. [x] 关键词搜索和递归列表遵守 RemoteRoot、cursor 与频控；
 11. [x] 语义搜索按 capability 条件启用，未获权时安全关闭；
-12. [ ] 付费与专项能力已有明确产品结论，没有半成品入口；
+12. [x] 付费与专项能力已有明确产品结论，没有半成品入口；
 13. [x] 账号切换使详情、缓存、索引和部分下载正确失效；
 14. [ ] Standalone 可离线展示 V2 关键状态；
 15. [ ] Debug/Release locked restore、零警告构建和离线测试通过；
