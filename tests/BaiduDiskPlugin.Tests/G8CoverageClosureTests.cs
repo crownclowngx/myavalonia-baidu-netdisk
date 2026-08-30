@@ -4,6 +4,7 @@ using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Domain.Errors;
+using BaiduDiskPlugin.Domain.RemoteFiles;
 using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Infrastructure.Http;
 using BaiduDiskPlugin.Application.Transfers;
@@ -155,25 +156,21 @@ public sealed class G8CoverageClosureTests
     }
 
     [Fact]
-    public async Task 登录ViewModel覆盖非法路径成功授权打开浏览器和清空Secret()
+    public async Task 登录ViewModel固定全部文件根目录并完成授权浏览器和Secret清理()
     {
         var browser = new RecordingBrowser();
         var authorization = new SuccessfulAuthorization();
         var session = new StaticSession(authenticated: true);
         using var viewModel = new LoginWindowViewModel(authorization, session, browser)
         {
-            AppKey = " app ", SecretKey = "secret", RemoteRoot = "relative"
+            AppKey = " app ", SecretKey = "secret"
         };
         var successNotifications = 0;
         viewModel.AuthorizationSucceeded += (_, _) => successNotifications++;
         await viewModel.StartLoginCommand.ExecuteAsync(null);
-        Assert.Contains("必须以", viewModel.StatusMessage, StringComparison.Ordinal);
-
-        viewModel.RemoteRoot = "/apps/test";
-        viewModel.SecretKey = "secret";
-        await viewModel.StartLoginCommand.ExecuteAsync(null);
         Assert.True(viewModel.IsAuthorized);
         Assert.Equal(1, successNotifications);
+        Assert.Equal(RemotePath.Root.Value, authorization.Settings!.RemoteRoot);
         Assert.True(viewModel.HasDeviceCode);
         Assert.Equal(string.Empty, viewModel.SecretKey);
         await viewModel.OpenBrowserCommand.ExecuteAsync(null);
@@ -187,7 +184,7 @@ public sealed class G8CoverageClosureTests
     public async Task 登录取消与业务失败均形成明确状态()
     {
         using var cancelling = new LoginWindowViewModel(new BlockingAuthorization(), new StaticSession(false), new RecordingBrowser())
-        { AppKey = "app", SecretKey = "secret", RemoteRoot = "/apps/test" };
+        { AppKey = "app", SecretKey = "secret" };
         var running = cancelling.StartLoginCommand.ExecuteAsync(null);
         await Task.Delay(20);
         cancelling.CancelCommand.Execute(null);
@@ -195,7 +192,7 @@ public sealed class G8CoverageClosureTests
         Assert.Contains("取消", cancelling.StatusMessage, StringComparison.Ordinal);
 
         using var failing = new LoginWindowViewModel(new FailingAuthorization(), new StaticSession(false), new RecordingBrowser())
-        { AppKey = "app", SecretKey = "secret", RemoteRoot = "/apps/test" };
+        { AppKey = "app", SecretKey = "secret" };
         await failing.StartLoginCommand.ExecuteAsync(null);
         Assert.Equal("安全失败", failing.StatusMessage);
         Assert.False(failing.IsBusy);
@@ -339,10 +336,13 @@ public sealed class G8CoverageClosureTests
 
     private sealed class SuccessfulAuthorization : IDeviceAuthorizationService
     {
+        public BaiduApplicationSettings? Settings { get; private set; }
+
         public Task<DeviceCodeInfo> BeginAsync(string appKey, CancellationToken cancellationToken) => Task.FromResult(
             new DeviceCodeInfo("device", "USER-CODE", new Uri("https://example.test/verify"), new Uri("https://example.test/qr"), FixedClock.Value.AddMinutes(5), TimeSpan.Zero));
         public Task<TokenSet> PollAsync(BaiduApplicationSettings settings, string secretKey, CredentialPersistenceMode mode, DeviceCodeInfo deviceCode, IProgress<DeviceAuthorizationProgress>? progress, CancellationToken cancellationToken)
         {
+            Settings = settings;
             progress?.Report(new DeviceAuthorizationProgress(DeviceAuthorizationState.Authorized, TimeSpan.FromMinutes(1), "已授权"));
             return Task.FromResult(new TokenSet("access", "refresh", FixedClock.Value.AddHours(1), "basic"));
         }

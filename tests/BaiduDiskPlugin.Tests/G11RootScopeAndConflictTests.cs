@@ -16,29 +16,36 @@ namespace BaiduDiskPlugin.Tests;
 public sealed class G11RootScopeAndConflictTests
 {
     [Theory]
-    [InlineData("/apps/test", true)]
-    [InlineData("/apps/test/目录", true)]
-    [InlineData("/apps/testing", false)]
-    [InlineData("/apps", false)]
-    [InlineData("/", false)]
-    public void RemoteRoot采用路径段边界而不是字符串前缀(string candidate, bool expected)
+    [InlineData("/apps/test")]
+    [InlineData("/apps/test/目录")]
+    [InlineData("/工作资料")]
+    [InlineData("/apps")]
+    [InlineData("/")]
+    public void 网盘根目录包含所有规范绝对路径(string candidate)
     {
-        var scope = new AccountRemotePathScope(new AuthenticatedSession("/apps/test"));
+        var scope = new NetdiskRootPathScope();
 
-        Assert.Equal(expected, scope.Contains(new RemotePath(candidate)));
+        Assert.True(scope.Contains(new RemotePath(candidate)));
     }
 
     [Fact]
-    public async Task 上传提交在创建任务前拒绝RemoteRoot外目录()
+    public async Task 上传提交不再被旧Apps配置限制()
     {
         var coordinator = new CaptureCoordinator();
         var service = new UploadSubmissionService(
             new AuthenticatedSession("/apps/test"), coordinator, new FixedClock());
+        var localPath = Path.GetTempFileName();
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.SubmitAsync("不会被读取.bin", new RemotePath("/apps/other"), CancellationToken.None));
+        try
+        {
+            await service.SubmitAsync(localPath, new RemotePath("/工作资料"), CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(localPath);
+        }
 
-        Assert.Empty(coordinator.Tasks);
+        Assert.Equal("/工作资料/" + Path.GetFileName(localPath), Assert.Single(coordinator.Tasks).Target);
     }
 
     [Theory]

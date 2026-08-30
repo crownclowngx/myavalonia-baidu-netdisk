@@ -28,9 +28,18 @@ Coordinator 只是开发期端口 Test Double，不复制正式 worker、状态�
 
 - SRP：路径作用域、文件命令、详情查询、关键词/索引、语义 capability 分属独立应用服务；Document 只编排可见状态；
 - OCP：新增开放接口通过窄 Port/Adapter 加入，传输 Coordinator 和已有领域模型不因搜索能力改写；
-- LSP：Standalone 与测试 Fake 遵守同一端口、取消、RemoteRoot 和账号代次语义；
+- LSP：Standalone 与测试 Fake 遵守同一端口、取消、网盘根目录和账号代次语义；
 - ISP：关键词搜索、详情、文件管理和语义搜索没有合并成“万能百度 API”；未获权专项能力不创建空接口；
 - DIP：Application 只依赖账号会话、路径作用域、时钟与 API 端口；Flurl、JSON 和 Avalonia 仍停留在外层。
 
 V2 继续只使用 Adapter、Observer、Strategy 和显式状态等朴素模式。会话索引是带身份约束的内存字典，
 capability 是 10 分钟短期缓存；没有 AIFLOW、MediatR、通用仓储、事件总线或为未来付费能力预留的抽象。
+
+## G19 全部文件根目录补充
+
+- SRP：`NetdiskRootPathScope` 只表达产品根目录 `/`，登录设置不再决定文件浏览范围；
+- DIP：Document、上传、文件管理、搜索和元数据仍依赖 `IRemotePathScope`，没有把 `/` 散落到各用例；
+- 兼容策略：`RemoteRoot` 仅保留为 settings.json V1 字段，会话边界统一归一化，不新增迁移框架；
+- 根目录保护继续位于文件命令服务，禁止修改或删除 `/`，普通一级目录不再被误认为应用根目录。
+
+该修订只使用一个固定作用域实现和现有端口，没有增加读写双根、策略工厂或权限规则引擎。

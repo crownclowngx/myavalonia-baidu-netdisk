@@ -55,7 +55,7 @@ internal sealed class RemoteFileCommandService(
     {
         EnsureAuthenticated();
         scope.EnsureContains(request.Source);
-        if (request.Source == scope.Root) throw new ArgumentException("不能修改或删除应用根目录。", nameof(request));
+        if (request.Source == scope.Root) throw new ArgumentException("不能修改或删除网盘根目录。", nameof(request));
         if (request.DestinationDirectory is { } destination) scope.EnsureContains(destination);
         if (request.NewName is { } name) _ = (request.Source.Parent ?? scope.Root).Combine(name);
 

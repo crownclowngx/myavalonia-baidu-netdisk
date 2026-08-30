@@ -74,7 +74,7 @@
 
       <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="7">
         <TextBox Text="{Binding SearchKeyword}" PlaceholderText="在网盘中搜索关键字" />
-        <CheckBox Grid.Column="1" Content="应用根目录" IsChecked="{Binding SearchInApplicationRoot}" VerticalAlignment="Center" />
+        <CheckBox Grid.Column="1" Content="全部文件" IsChecked="{Binding SearchInNetdiskRoot}" VerticalAlignment="Center" />
         <CheckBox Grid.Column="2" Content="递归" IsChecked="{Binding SearchRecursively}" VerticalAlignment="Center" />
         <ComboBox Grid.Column="3" Width="96" ItemsSource="{Binding SearchCategoryOptions}" SelectedItem="{Binding SelectedSearchCategoryOption}" PlaceholderText="全部分类">
           <ComboBox.ItemTemplate>

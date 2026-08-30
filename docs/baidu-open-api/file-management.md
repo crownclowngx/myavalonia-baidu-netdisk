@@ -6,7 +6,7 @@
 
 `POST https://pan.baidu.com/rest/2.0/xpan/file?method=create`，表单至少包含：
 
-- `path`：RemoteRoot 内绝对路径；
+- `path`：网盘根目录 `/` 内的规范绝对路径；
 - `isdir=1`；
 - `rtype`：冲突策略。
 
@@ -24,5 +24,5 @@
 Body 包含 `async`、`filelist` 和除 delete 外可选的 `ondup`。V2 首版优先 `async=0` 获取确定结果；
 `async=2` 返回 taskid 只表示任务被接受，不表示完成。没有官方 task query 证据时不得伪报完成。
 
-所有源路径和目标路径都必须位于配置 RemoteRoot。删除和覆盖必须二次确认；批量结果逐项解释 errno，
+所有源路径和目标路径都必须位于网盘根目录 `/`。禁止修改或删除 `/` 本身；删除和覆盖必须二次确认；批量结果逐项解释 errno，
 部分成功不得提升为全部成功。写操作的未知结果不自动重放。

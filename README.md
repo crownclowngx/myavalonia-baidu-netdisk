@@ -1,6 +1,6 @@
 # BaiduDiskPlugin
 
-百度网盘 Managed Plugin 的 V2 实验性实现，提供设备码登录、RemoteRoot 安全浏览、上传/断点下载、
+百度网盘 Managed Plugin 的 V2 实验性实现，提供设备码登录、全部文件根目录浏览、上传/断点下载、
 文件管理、详情与分类、关键词搜索、受控会话索引、条件语义搜索，以及稳定后台传输中心。
 
 当前状态为 `publishable=false`。本阶段不生成 ZIP，不运行 AIFLOW、Windows CI/Smoke、

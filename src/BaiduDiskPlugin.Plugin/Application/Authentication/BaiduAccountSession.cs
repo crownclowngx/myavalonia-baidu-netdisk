@@ -2,6 +2,7 @@ using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Domain.Accounts;
+using BaiduDiskPlugin.Domain.RemoteFiles;
 
 namespace BaiduDiskPlugin.Application.Authentication;
 
@@ -29,6 +30,9 @@ internal sealed class BaiduAccountSession(
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         var settings = await settingsStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+        // V1 设置文件仍包含 RemoteRoot。G19 起产品固定从“全部文件”进入，因此旧的 /apps 值只做
+        // JSON 兼容，不再参与运行时作用域。这里在进入会话快照前归一化，确保所有消费者看到同一事实。
+        if (settings is not null) settings = UseNetdiskRoot(settings);
         var credentials = await credentialStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         lock (_stateGate) _credentials = credentials;
         Publish(new AccountSessionSnapshot(
@@ -42,7 +46,8 @@ internal sealed class BaiduAccountSession(
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(secretKey);
-        if (!settings.IsConfigured) throw new ArgumentException("AppKey 和 RemoteRoot 必须配置完整。", nameof(settings));
+        settings = UseNetdiskRoot(settings);
+        if (!settings.IsConfigured) throw new ArgumentException("AppKey 必须配置完整。", nameof(settings));
         if (mode == CredentialPersistenceMode.ProtectedLocal && !credentialStore.IsProtectedPersistenceAvailable)
         {
             throw new InvalidOperationException("当前环境无法使用受保护凭据存储，请明确选择仅本次会话使用。");
@@ -197,4 +202,7 @@ internal sealed class BaiduAccountSession(
         lock (_stateGate) _snapshot = snapshot;
         Changed?.Invoke(this, snapshot);
     }
+
+    private static BaiduApplicationSettings UseNetdiskRoot(BaiduApplicationSettings settings) =>
+        settings with { RemoteRoot = RemotePath.Root.Value };
 }

@@ -36,7 +36,6 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _appKey = string.Empty;
     [ObservableProperty] private string _secretKey = string.Empty;
-    [ObservableProperty] private string _remoteRoot = "/apps/";
     [ObservableProperty] private bool _rememberApplication = true;
     [ObservableProperty] private bool _sessionOnly;
     [ObservableProperty] private bool _isBusy;
@@ -69,17 +68,6 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        RemotePath root;
-        try
-        {
-            root = new RemotePath(RemoteRoot);
-        }
-        catch (ArgumentException exception)
-        {
-            StatusMessage = exception.Message;
-            return;
-        }
-
         _loginCancellation?.Dispose();
         _loginCancellation = new CancellationTokenSource();
         IsBusy = true;
@@ -98,7 +86,8 @@ public sealed partial class LoginWindowViewModel : ObservableObject, IDisposable
                     ? $"剩余 {Math.Ceiling(value.Remaining.TotalMinutes)} 分钟"
                     : string.Empty;
             });
-            var settings = new BaiduApplicationSettings(AppKey.Trim(), root.Value, RememberApplication);
+            // 根目录是产品行为而不是登录选项。固定保存 /，避免旧的 /apps 默认值再次改变浏览起点。
+            var settings = new BaiduApplicationSettings(AppKey.Trim(), RemotePath.Root.Value, RememberApplication);
             await _authorizationService.PollAsync(
                 settings,
                 SecretKey,

@@ -55,10 +55,10 @@ internal sealed class StandaloneOfflineApis : IBaiduOAuthApi, IBaiduAccountApi, 
     private static readonly DateTimeOffset PreviewTime = new(2026, 8, 30, 8, 0, 0, TimeSpan.Zero);
     private static readonly IReadOnlyList<RemoteItem> PreviewItems =
     [
-        new(101, new RemotePath("/apps/myavalonia-preview/文档"), "文档", 0, true, PreviewTime, null),
-        new(102, new RemotePath("/apps/myavalonia-preview/季度复盘.pdf"), "季度复盘.pdf", 2_400_000, false, PreviewTime, "preview-md5-document"),
-        new(103, new RemotePath("/apps/myavalonia-preview/产品草图.png"), "产品草图.png", 860_000, false, PreviewTime.AddHours(-2), "preview-md5-image"),
-        new(104, new RemotePath("/apps/myavalonia-preview/文档/预算说明.docx"), "预算说明.docx", 320_000, false, PreviewTime.AddDays(-1), "preview-md5-budget")
+        new(101, new RemotePath("/文档"), "文档", 0, true, PreviewTime, null),
+        new(102, new RemotePath("/季度复盘.pdf"), "季度复盘.pdf", 2_400_000, false, PreviewTime, "preview-md5-document"),
+        new(103, new RemotePath("/产品草图.png"), "产品草图.png", 860_000, false, PreviewTime.AddHours(-2), "preview-md5-image"),
+        new(104, new RemotePath("/文档/预算说明.docx"), "预算说明.docx", 320_000, false, PreviewTime.AddDays(-1), "preview-md5-budget")
     ];
 
     private static RemotePath? PreviewActualPath(RemoteFileOperationRequest request) => request.Operation switch

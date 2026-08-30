@@ -107,7 +107,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _saveFilePicker = saveFilePicker;
         _downloadSubmission = downloadSubmission;
         _clipboard = clipboard ?? UnavailableClipboardService.Instance;
-        _pathScope = pathScope ?? new AccountRemotePathScope(accountSession);
+        _pathScope = pathScope ?? new NetdiskRootPathScope();
+        _remoteRoot = _pathScope.Root;
         _fileCommands = fileCommands;
         _metadataQueries = metadataQueries;
         _searchQueries = searchQueries;
@@ -174,7 +175,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     [ObservableProperty] private AccountSnapshot? _account;
     [ObservableProperty] private RemotePath _currentPath = RemotePath.Root;
-    [ObservableProperty] private IReadOnlyList<BreadcrumbItem> _breadcrumbs = [new("根目录", RemotePath.Root)];
+    [ObservableProperty] private IReadOnlyList<BreadcrumbItem> _breadcrumbs = [new("全部文件", RemotePath.Root)];
     [ObservableProperty] private RemoteItemRowViewModel? _selectedItem;
     [ObservableProperty] private DriveBrowserState _state = DriveBrowserState.Idle;
     [ObservableProperty] private string _statusMessage = "正在等待插件初始化。";
@@ -195,7 +196,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private string _categoryExtensionFilter = string.Empty;
     [ObservableProperty] private DriveContentMode _contentMode;
     [ObservableProperty] private string _searchKeyword = string.Empty;
-    [ObservableProperty] private bool _searchInApplicationRoot = true;
+    [ObservableProperty] private bool _searchInNetdiskRoot = true;
     [ObservableProperty] private bool _searchRecursively = true;
     [ObservableProperty] private RemoteFileCategory? _searchCategory;
     [ObservableProperty] private RemoteCategoryFilterOption? _selectedSearchCategoryOption;
@@ -234,7 +235,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public string FileOperationHint => PendingFileOperation switch
     {
         DriveFileOperation.CreateDirectory or DriveFileOperation.Rename => "输入一个名称，不包含路径分隔符。",
-        DriveFileOperation.Copy or DriveFileOperation.Move => $"输入 {RemoteRoot.Value} 内的目标目录绝对路径。",
+        DriveFileOperation.Copy or DriveFileOperation.Move => "输入全部文件范围内的目标目录绝对路径。",
         DriveFileOperation.Delete => $"将删除：{SelectedItem?.Model.Path.Value}。文件夹内内容也会受影响。",
         _ => string.Empty
     };
@@ -685,7 +686,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         {
             // 短延迟只合并用户连续触发的搜索命令；取消旧请求和 generation 校验共同阻止迟到结果覆盖新关键字。
             await Task.Delay(TimeSpan.FromMilliseconds(250), token).ConfigureAwait(false);
-            var directory = SearchInApplicationRoot ? _remoteRoot : CurrentPath;
+            var directory = SearchInNetdiskRoot ? _remoteRoot : CurrentPath;
             var result = await _searchQueries.SearchAsync(directory, SearchKeyword, SearchRecursively, SearchCategory, pageNumber, Limit, token).ConfigureAwait(false);
             if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested || _lifetime.IsClosing) return;
             _dispatcher.Post(() =>
@@ -947,11 +948,11 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private static IReadOnlyList<BreadcrumbItem> CreateBreadcrumbs(RemotePath path, RemotePath root)
     {
-        var rootLabel = root == RemotePath.Root ? "根目录" : "应用根目录";
+        var rootLabel = root == RemotePath.Root ? "全部文件" : "根目录";
         var result = new List<BreadcrumbItem> { new(rootLabel, root) };
         if (path == root) return result;
 
-        // 只展示 RemoteRoot 以下的相对层级，不把应用不可见的父目录泄露成可点击面包屑。
+        // 面包屑从“全部文件”开始构造，所有子目录都保留可返回的完整绝对路径。
         var relativePath = root == RemotePath.Root
             ? path.Value.TrimStart('/')
             : path.Value[(root.Value.Length + 1)..];
@@ -978,12 +979,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private void ApplyAccountSnapshot(AccountSessionSnapshot snapshot)
     {
-        var nextRoot = ResolveRemoteRoot(snapshot);
-        var rootChanged = nextRoot != _remoteRoot;
         var accountIdentityChanged = Account?.AccountId != snapshot.Account?.AccountId
             || Account?.Generation != snapshot.Account?.Generation;
-        _remoteRoot = nextRoot;
-        OnPropertyChanged(nameof(RemoteRoot));
         Account = snapshot.Account;
         SemanticCapability = _semanticSearch?.Capability ?? SemanticSearchCapability.Unknown;
         OnPropertyChanged(nameof(IsAuthenticated));
@@ -994,7 +991,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         OnPropertyChanged(nameof(QuotaExpiryText));
         LoginCommand.NotifyCanExecuteChanged();
         LogoutCommand.NotifyCanExecuteChanged();
-        if (snapshot.Account is null || rootChanged || accountIdentityChanged || !_pathScope.Contains(CurrentPath))
+        if (snapshot.Account is null || accountIdentityChanged || !_pathScope.Contains(CurrentPath))
         {
             CancelCurrentLoad();
             _items.Clear();
@@ -1009,7 +1006,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             ClearNotice();
             SetState(
                 snapshot.Account is null ? DriveBrowserState.AuthenticationRequired : DriveBrowserState.Idle,
-                snapshot.Account is null ? snapshot.SafeMessage ?? "请先登录百度网盘。" : "应用根目录已更新，正在等待刷新。");
+                snapshot.Account is null ? snapshot.SafeMessage ?? "请先登录百度网盘。" : "账号已更新，正在从全部文件刷新。");
             OnPropertyChanged(nameof(PageText));
             OnPropertyChanged(nameof(CanGoBack));
         }
@@ -1018,26 +1015,11 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private void ApplyAccountSnapshotAndRefresh(AccountSessionSnapshot snapshot)
     {
         var wasAuthenticated = IsAuthenticated;
-        var previousRoot = _remoteRoot;
         ApplyAccountSnapshot(snapshot);
-        if (IsAuthenticated && (!wasAuthenticated || previousRoot != _remoteRoot) && !_lifetime.IsClosing && CanLoad())
+        if (IsAuthenticated && !wasAuthenticated && !_lifetime.IsClosing && CanLoad())
         {
             RefreshCommand.Execute(null);
             _ = LoadCategoryCountsAsync(_lifetime.ClosingToken);
-        }
-    }
-
-    private static RemotePath ResolveRemoteRoot(AccountSessionSnapshot snapshot)
-    {
-        if (string.IsNullOrWhiteSpace(snapshot.Settings?.RemoteRoot)) return RemotePath.Root;
-        try
-        {
-            return new RemotePath(snapshot.Settings.RemoteRoot);
-        }
-        catch (ArgumentException)
-        {
-            // 配置页面负责给出具体校验错误；Document 在未修复配置前只展示安全空态，绝不据此发起请求。
-            return RemotePath.Root;
         }
     }
 

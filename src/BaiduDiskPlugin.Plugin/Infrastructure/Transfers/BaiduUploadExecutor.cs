@@ -21,7 +21,7 @@ internal sealed class BaiduUploadExecutor(
     IRemotePathScope? pathScope = null,
     IUploadPlanFactory? planFactory = null) : ITransferTaskExecutor
 {
-    private readonly IRemotePathScope _pathScope = pathScope ?? new AccountRemotePathScope(session);
+    private readonly IRemotePathScope _pathScope = pathScope ?? new NetdiskRootPathScope();
     private readonly IUploadPlanFactory _planFactory = planFactory ?? new UploadPlanFactory();
     internal const int PartSize = 4 * 1024 * 1024;
     public TransferDirection Direction => TransferDirection.Upload;
@@ -94,7 +94,7 @@ internal sealed class BaiduUploadExecutor(
                 replayAllowed: false,
                 cancellationToken).ConfigureAwait(false);
             // 自动重命名时服务端返回路径可能与请求路径不同，因此不能再要求完全相等；但返回路径
-            // 必须仍在同一父目录和 RemoteRoot 内，大小也必须一致，否则按完整性错误失败关闭。
+            // 必须仍在同一父目录和网盘根目录内，大小也必须一致，否则按完整性错误失败关闭。
             _pathScope.EnsureContains(created.Path);
             if (created.Path.Parent != directory || created.Size != original.Length)
                 throw new BaiduApiException(BaiduErrorCategory.Integrity, "百度创建结果与上传文件事实不一致。");

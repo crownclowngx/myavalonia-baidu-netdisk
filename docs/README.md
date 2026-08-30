@@ -46,6 +46,7 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 8. [V2 开放 API 修正与能力扩展计划](design/baidu-netdisk-v2-open-api-remediation-and-expansion-plan.md)
 9. [付费、企业与专项开放能力决策](design/baidu-netdisk-gated-capability-decisions.md)
 10. [G18 V2 实验性集成记录](plan-history/baidu-netdisk/g18-v2-experimental-integration.md)
+11. [G19 全部文件根目录恢复记录](plan-history/baidu-netdisk/g19-v2-all-files-root-restoration.md)
 
 ## 开发前记住
 

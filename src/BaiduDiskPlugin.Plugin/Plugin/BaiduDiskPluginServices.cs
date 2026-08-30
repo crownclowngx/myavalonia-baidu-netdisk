@@ -41,7 +41,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<ICredentialProtector, CurrentUserDpapiCredentialProtector>();
         services.AddSingleton<IBaiduCredentialStore, BaiduCredentialStore>();
         services.AddSingleton<IBaiduAccountSession, BaiduAccountSession>();
-        services.AddSingleton<IRemotePathScope, AccountRemotePathScope>();
+        services.AddSingleton<IRemotePathScope, NetdiskRootPathScope>();
         services.AddSingleton<IRemoteFileCommandService, RemoteFileCommandService>();
         services.AddSingleton<IRemoteMetadataQueryService, RemoteMetadataQueryService>();
         services.AddSingleton<IRemoteSearchService, RemoteSearchService>();

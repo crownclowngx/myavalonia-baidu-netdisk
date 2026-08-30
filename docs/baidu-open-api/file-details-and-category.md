@@ -21,4 +21,4 @@
 - `GET /api/categoryinfo`：查询指定目录和递归范围内的分类数量。
 
 categorylist 支持 parent_path、recursion、ext、start、limit、order 和 desc。分类结果是虚拟视图，不是目录；
-“打开所在目录”必须从结果 path 计算父目录并再次经过 RemoteRoot 校验。
+“打开所在目录”必须从结果 path 计算父目录并再次经过网盘根目录校验。

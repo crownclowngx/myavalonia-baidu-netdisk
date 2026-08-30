@@ -1,6 +1,10 @@
 namespace BaiduDiskPlugin.Domain.Accounts;
 
 /// <summary>插件设置中可以明文保存的百度开放平台应用信息。</summary>
+/// <remarks>
+/// <c>RemoteRoot</c> 为 settings.json V1 兼容字段。G19 起正式产品始终将其归一化为 <c>/</c>，
+/// 不再允许应用配置把“全部文件”缩小为 <c>/apps</c>。
+/// </remarks>
 public sealed record BaiduApplicationSettings(string AppKey, string RemoteRoot, bool RememberApplication)
 {
     public bool IsConfigured => !string.IsNullOrWhiteSpace(AppKey) && !string.IsNullOrWhiteSpace(RemoteRoot);

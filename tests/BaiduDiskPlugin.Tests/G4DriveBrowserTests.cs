@@ -32,29 +32,29 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
-    public async Task 配置的RemoteRoot是首次加载与面包屑的唯一根节点()
+    public async Task 已保存Apps配置也从全部文件根目录首次加载()
     {
         var api = new PathRecordingFileApi();
         using var document = CreateDocument(new FakeSession(true, "/apps/test"), api);
 
         await document.InitializeAsync(new NewDocumentActivation("测试网盘"), CancellationToken.None);
 
-        Assert.Equal("/apps/test", Assert.Single(api.Paths).Value);
-        Assert.Equal("/apps/test", document.CurrentPath.Value);
-        Assert.Equal("应用根目录", Assert.Single(document.Breadcrumbs).DisplayName);
+        Assert.Equal("/", Assert.Single(api.Paths).Value);
+        Assert.Equal("/", document.CurrentPath.Value);
+        Assert.Equal("全部文件", Assert.Single(document.Breadcrumbs).DisplayName);
         Assert.False(document.GoUpCommand.CanExecute(null));
     }
 
     [Fact]
-    public async Task 导航在请求前拒绝RemoteRoot外路径()
+    public async Task 旧Apps边界之外的目录仍可正常导航()
     {
         var api = new PathRecordingFileApi();
         using var document = CreateDocument(new FakeSession(true, "/apps/test"), api);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => document.NavigateAsync(new RemotePath("/apps/testing")));
+        await document.NavigateAsync(new RemotePath("/工作资料"));
 
-        Assert.Empty(api.Paths);
-        Assert.Equal("/apps/test", document.CurrentPath.Value);
+        Assert.Equal("/工作资料", Assert.Single(api.Paths).Value);
+        Assert.Equal("/工作资料", document.CurrentPath.Value);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class G4DriveBrowserTests
         await document.NavigateAsync(new RemotePath("/中文 空格/目录"));
 
         Assert.Equal(1000, document.Items.Count);
-        Assert.Equal(["根目录", "中文 空格", "目录"], document.Breadcrumbs.Select(value => value.DisplayName));
+        Assert.Equal(["全部文件", "中文 空格", "目录"], document.Breadcrumbs.Select(value => value.DisplayName));
     }
 
     [Fact]

@@ -13,6 +13,24 @@ namespace BaiduDiskPlugin.Tests;
 public sealed class G2AuthenticationTests
 {
     [Fact]
+    public async Task 旧Apps设置在会话边界归一化为全部文件根目录()
+    {
+        var settings = new MemorySettingsStore();
+        var session = new BaiduAccountSession(
+            new MemoryCredentialStore(null), settings, new FakeOAuthApi(), new FakeAccountApi(), new FixedClock());
+
+        await session.InitializeAsync(CancellationToken.None);
+        Assert.Equal("/", session.Snapshot.Settings!.RemoteRoot);
+
+        await session.ConfigureAsync(
+            new BaiduApplicationSettings(" app ", "/apps/旧目录", true),
+            "secret", CredentialPersistenceMode.SessionOnly, CancellationToken.None);
+
+        Assert.Equal("/", settings.Value!.RemoteRoot);
+        Assert.Equal("app", settings.Value.AppKey);
+    }
+
+    [Fact]
     public async Task SessionOnly凭据不写入磁盘且可以清除()
     {
         using var directory = new TemporaryDirectory();
@@ -201,6 +219,7 @@ public sealed class G2AuthenticationTests
     private sealed class MemorySettingsStore : IBaiduApplicationSettingsStore
     {
         private BaiduApplicationSettings? _value = new("app-key", "/apps/test", true);
+        public BaiduApplicationSettings? Value => _value;
         public Task<BaiduApplicationSettings?> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(_value);
         public Task SaveAsync(BaiduApplicationSettings settings, CancellationToken cancellationToken) { _value = settings; return Task.CompletedTask; }
         public Task ClearAsync(CancellationToken cancellationToken) { _value = null; return Task.CompletedTask; }

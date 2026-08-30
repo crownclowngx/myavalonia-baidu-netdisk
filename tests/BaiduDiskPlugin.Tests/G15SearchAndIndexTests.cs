@@ -63,7 +63,7 @@ public sealed class G15SearchAndIndexTests
     }
 
     [Fact]
-    public async Task 索引绑定账号代次和根目录且换号后立即失效()
+    public async Task 索引绑定账号代次和网盘根目录且换号后立即失效()
     {
         var session = new MutableSession();
         var api = new RecordingSearchApi();
@@ -71,6 +71,7 @@ public sealed class G15SearchAndIndexTests
 
         var first = await service.BuildNextIndexPageAsync(100, null, null, CancellationToken.None);
         Assert.Single(first.Items);
+        Assert.Equal(RemotePath.Root, first.Root);
         Assert.NotNull(service.CurrentIndex);
 
         session.Change("other-account", 8, "/apps/other");
@@ -95,13 +96,15 @@ public sealed class G15SearchAndIndexTests
     }
 
     [Fact]
-    public async Task 搜索结果越出RemoteRoot时拒绝展示()
+    public async Task 搜索结果可越过旧Apps配置正常展示()
     {
         var api = new RecordingSearchApi(searchItem: Item("/apps/other/leak.txt", 9));
         using var service = CreateService(new MutableSession(), api, new MutableClock());
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchAsync(
-            new RemotePath("/apps/test"), "leak", true, null, 1, 100, CancellationToken.None));
+        var result = await service.SearchAsync(
+            RemotePath.Root, "leak", true, null, 1, 100, CancellationToken.None);
+
+        Assert.Equal("/apps/other/leak.txt", Assert.Single(result.Items).Path.Value);
     }
 
     [Fact]
@@ -117,7 +120,7 @@ public sealed class G15SearchAndIndexTests
     }
 
     private static RemoteSearchService CreateService(MutableSession session, IBaiduFileSearchApi api, IClock clock) =>
-        new(session, new AccountRemotePathScope(session), api, clock);
+        new(session, new NetdiskRootPathScope(), api, clock);
 
     private static BaiduFileSearchApi CreateApi() =>
         new(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));

@@ -15,7 +15,7 @@ internal sealed class UploadSubmissionService(
     IUploadPlanFactory? planFactory = null)
     : IUploadSubmissionService
 {
-    private readonly IRemotePathScope _pathScope = pathScope ?? new AccountRemotePathScope(session);
+    private readonly IRemotePathScope _pathScope = pathScope ?? new NetdiskRootPathScope();
     private readonly IUploadPlanFactory _planFactory = planFactory ?? new UploadPlanFactory();
 
     public async Task<Guid> SubmitAsync(string localPath, RemotePath remoteDirectory, CancellationToken cancellationToken)

@@ -102,7 +102,7 @@ public sealed class G16SemanticSearchTests
     {
         var session = new TestSession();
         using var semantic = CreateService(session, new ThrowingSemanticApi(BaiduErrorCategory.Permission));
-        using var keyword = new RemoteSearchService(session, new AccountRemotePathScope(session), new FixedKeywordApi(), new FixedClock());
+        using var keyword = new RemoteSearchService(session, new NetdiskRootPathScope(), new FixedKeywordApi(), new FixedClock());
 
         Assert.Equal(SemanticSearchCapability.PermissionRequired, await semantic.ProbeAsync(CancellationToken.None));
         var result = await keyword.SearchAsync(new RemotePath("/apps/test"), "报告", true, null, 1, 100, CancellationToken.None);
@@ -111,20 +111,19 @@ public sealed class G16SemanticSearchTests
     }
 
     [Fact]
-    public async Task 语义结果越出RemoteRoot时拒绝进入会话()
+    public async Task 语义结果可越过旧Apps配置进入全部文件会话()
     {
         var hit = new SemanticSearchHit(Item("/apps/other/leak.txt"), null, "content", null, null);
         using var service = CreateService(new TestSession(), new FixedSemanticApi([hit]));
         Assert.Equal(SemanticSearchCapability.Unknown, service.Capability);
-        // 探测本身也会校验响应作用域，不能因为它是能力探测就放宽用户数据边界。
-        await Assert.ThrowsAsync<ArgumentException>(() => service.ProbeAsync(CancellationToken.None));
+        Assert.Equal(SemanticSearchCapability.Available, await service.ProbeAsync(CancellationToken.None));
     }
 
     private static BaiduSemanticSearchApi CreateApi() =>
         new(new BaiduFlurlClients(new FlurlClientCache(), BaiduHttpEndpoints.Production));
 
     private static SemanticSearchService CreateService(TestSession session, IBaiduSemanticSearchApi api) =>
-        new(session, new AccountRemotePathScope(session), api, new FixedClock());
+        new(session, new NetdiskRootPathScope(), api, new FixedClock());
 
     private static RemoteItem Item(string path) => new(1, new RemotePath(path),
         path[(path.LastIndexOf('/') + 1)..], 10, false, DateTimeOffset.FromUnixTimeSeconds(1), null);

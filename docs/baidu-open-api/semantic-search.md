@@ -21,7 +21,7 @@ content、abstract 和 thumbnail 属于用户派生内容，不写日志，退�
 ## G16 实现约束
 
 - 只有用户点击“探测语义搜索”才发送专用哨兵查询，不在登录或启动时自动探测；
-- capability 缓存 10 分钟，并绑定 AccountId、generation 和 RemoteRoot；任一事实变化后回到 Unknown；
+- capability 缓存 10 分钟，并绑定 AccountId、generation 和网盘根目录 `/`；任一事实变化后回到 Unknown；
 - `error_no=20013` 映射 PermissionRequired，配额/频控映射 QuotaLimited，404 映射 Unavailable；
 - 成功但空结果仍表示接口可调用，和权限/限额状态严格区分；
 - 只有 Available 才展示自然语言输入入口；调用期间能力失效时立即降级；

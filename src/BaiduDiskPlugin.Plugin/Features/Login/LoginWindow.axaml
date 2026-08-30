@@ -47,8 +47,8 @@
               <TextBlock Classes="login-caption" Text="请填写你自己创建的百度网盘开放平台应用凭据。" />
               <TextBox AutomationProperties.Name="百度应用 AppKey" PlaceholderText="AppKey / API Key (AK)" Text="{Binding AppKey}" />
               <TextBox AutomationProperties.Name="百度应用 SecretKey" PasswordChar="●" PlaceholderText="SecretKey (SK)" Text="{Binding SecretKey}" />
-              <TextBox AutomationProperties.Name="远端根目录" PlaceholderText="例如 /apps/你的应用目录" Text="{Binding RemoteRoot}" />
-              <TextBlock Classes="login-caption" Text="RemoteRoot 必须与开放平台授予该应用的可见目录完全一致。" />
+              <TextBlock FontWeight="SemiBold" Text="文件范围：全部文件（/）" />
+              <TextBlock Classes="login-caption" Text="授权成功后始终从百度网盘根目录开始，不再进入 /apps 应用数据目录。" />
               <CheckBox Content="记住应用配置" IsChecked="{Binding RememberApplication}" />
               <CheckBox Content="仅本次会话保存敏感凭据" IsChecked="{Binding SessionOnly}" />
             </StackPanel>
@@ -84,7 +84,7 @@
             </StackPanel>
 
             <TextBlock TextWrapping="Wrap"
-                       Text="插件通过百度网盘开放 API 访问你的应用目录。百度账号登录发生在官方浏览器页面，本插件只接收授权结果，不读取你的账号密码。" />
+                       Text="插件通过百度网盘开放 API 访问你授权的全部文件。百度账号登录发生在官方浏览器页面，本插件只接收授权结果，不读取你的账号密码。" />
 
             <StackPanel Spacing="4">
               <TextBlock FontWeight="SemiBold" Text="1  创建开放平台应用" />
@@ -97,9 +97,9 @@
                          Text="在应用详情复制 AppKey（有些页面显示为 API Key / AK）和 SecretKey（SK）。不要把 SecretKey 发给他人。" />
             </StackPanel>
             <StackPanel Spacing="4">
-              <TextBlock FontWeight="SemiBold" Text="3  确认 RemoteRoot" />
+              <TextBlock FontWeight="SemiBold" Text="3  确认文件范围" />
               <TextBlock Classes="login-caption"
-                         Text="填写平台实际授予的应用可见根目录，通常形如 /apps/应用目录名；不要直接照抄示例。" />
+                         Text="插件固定从全部文件（/）开始。实际可用接口仍由开放平台为当前应用授予的权限决定。" />
             </StackPanel>
             <StackPanel Spacing="4">
               <TextBlock FontWeight="SemiBold" Text="4  开始设备码授权" />

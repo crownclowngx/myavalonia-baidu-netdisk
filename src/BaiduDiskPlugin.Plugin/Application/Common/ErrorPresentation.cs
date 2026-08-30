@@ -18,7 +18,7 @@ internal sealed class ErrorPresentationService : IErrorPresentationService
         return category switch
         {
             BaiduErrorCategory.Authentication => new(fallback, "请登录任务所属账号后重试。"),
-            BaiduErrorCategory.Permission => new(fallback, "请检查应用权限与 RemoteRoot。"),
+            BaiduErrorCategory.Permission => new(fallback, "请检查开放平台应用是否获得了对应文件能力。"),
             BaiduErrorCategory.NotFound => new(fallback, "请刷新目录并重新选择文件。"),
             BaiduErrorCategory.Conflict => new(fallback, "请更换目标名称或保存路径。"),
             BaiduErrorCategory.Quota => new(fallback, "请清理网盘空间后重试。"),

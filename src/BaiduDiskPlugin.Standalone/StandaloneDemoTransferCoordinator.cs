@@ -119,8 +119,8 @@ internal sealed class StandaloneDemoTransferCoordinator : IBaiduTransferCoordina
     private static TransferTaskRecord CreateTask(string name, TransferDirection direction, TransferTaskStatus status, long transferred, long total, double speed,
         DateTimeOffset created, string? error = null, BaiduErrorCategory? category = null) => new(
         Guid.NewGuid(), direction, "standalone-demo", 1, name,
-        direction == TransferDirection.Upload ? $"C:\\StandaloneDemo\\{name}" : $"/apps/demo/{name}",
-        direction == TransferDirection.Upload ? $"/apps/demo/{name}" : $"C:\\StandaloneDemo\\{name}",
+        direction == TransferDirection.Upload ? $"C:\\StandaloneDemo\\{name}" : $"/演示传输/{name}",
+        direction == TransferDirection.Upload ? $"/演示传输/{name}" : $"C:\\StandaloneDemo\\{name}",
         direction == TransferDirection.Download ? Random.Shared.NextInt64(1, long.MaxValue) : null,
         total * 1024 * 1024, null, status, transferred * 1024 * 1024, speed, status == TransferTaskStatus.Failed ? 1 : 0,
         created, created, category, error);

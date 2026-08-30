@@ -107,7 +107,7 @@ internal sealed class SemanticSearchService : ISemanticSearchService, IDisposabl
             (token, operationToken) => _api.SearchAsync(token, identity.UserId, identity.Root, query, category, limit, operationToken),
             replayAllowed: true,
             cancellationToken).ConfigureAwait(false);
-        if (identity != GetIdentity()) throw new InvalidOperationException("账号或应用根目录已变化，语义搜索结果已丢弃。");
+        if (identity != GetIdentity()) throw new InvalidOperationException("账号或网盘根目录已变化，语义搜索结果已丢弃。");
         foreach (var result in results) _scope.EnsureContains(result.Item.Path);
         return results;
     }

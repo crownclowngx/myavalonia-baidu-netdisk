@@ -15,7 +15,7 @@ public sealed record RemoteListAllPage(
 
 /// <summary>只存在于当前进程内的受控索引快照。</summary>
 /// <remarks>
-/// 快照不包含 Token，也不持久化文件名或路径。AccountId、Generation 与 RemoteRoot 共同组成
+/// 快照不包含 Token，也不持久化文件名或路径。AccountId、Generation 与网盘根目录共同组成
 /// 索引身份，防止账号切换后复用上一账号的用户内容。
 /// </remarks>
 public sealed record RemoteSessionIndexSnapshot(

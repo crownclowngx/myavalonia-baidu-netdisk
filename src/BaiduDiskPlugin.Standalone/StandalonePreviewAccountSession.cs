@@ -10,7 +10,7 @@ namespace BaiduDiskPlugin.Standalone;
 /// </remarks>
 internal sealed class StandalonePreviewAccountSession : IBaiduAccountSession
 {
-    private static readonly BaiduApplicationSettings Settings = new("standalone-preview", "/apps/myavalonia-preview", false);
+    private static readonly BaiduApplicationSettings Settings = new("standalone-preview", "/", false);
     private AccountSessionSnapshot _snapshot = AuthenticatedSnapshot();
 
     public AccountSessionSnapshot Snapshot => _snapshot;

@@ -18,7 +18,7 @@ public interface IRemoteSearchService
 /// <summary>搜索用例和会话索引的唯一协调者。</summary>
 /// <remarks>
 /// 这里同时执行路径边界、账号身份、频控和缓存失效，HTTP Adapter 只负责协议映射。索引采用朴素的
-/// 内存字典，不引入数据库或复杂缓存框架；退出、换号、修改 RemoteRoot 或收到目录变化时即可整体丢弃。
+/// 内存字典，不引入数据库或复杂缓存框架；退出、换号或收到目录变化时即可整体丢弃。
 /// </remarks>
 internal sealed class RemoteSearchService : IRemoteSearchService, IDisposable
 {
@@ -67,7 +67,7 @@ internal sealed class RemoteSearchService : IRemoteSearchService, IDisposable
             replayAllowed: true,
             cancellationToken).ConfigureAwait(false);
         if (identity != GetIdentity())
-            throw new InvalidOperationException("账号或应用根目录已变化，搜索结果已丢弃。");
+            throw new InvalidOperationException("账号或网盘根目录已变化，搜索结果已丢弃。");
         foreach (var item in result.Items) _scope.EnsureContains(item.Path);
         return result;
     }
@@ -94,7 +94,7 @@ internal sealed class RemoteSearchService : IRemoteSearchService, IDisposable
         lock (_gate)
         {
             // 网络返回期间若账号身份变化，迟到结果必须被抛弃，不能成为新账号的索引。
-            if (identity != GetIdentity()) throw new InvalidOperationException("账号或应用根目录已变化，递归索引结果已丢弃。");
+            if (identity != GetIdentity()) throw new InvalidOperationException("账号或网盘根目录已变化，递归索引结果已丢弃。");
             EnsureIdentity(identity);
             foreach (var item in page.Items) _indexedItems[item.FileSystemId] = item;
             _cursor = page.NextCursor;

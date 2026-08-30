@@ -59,12 +59,12 @@ public sealed class G13FileManagementTests
     }
 
     [Fact]
-    public async Task 应用服务统一拒绝越界根目录和移动到自身子目录()
+    public async Task 应用服务只保护真正网盘根目录和移动到自身子目录()
     {
         var service = CreateService(new RecordingManagementApi(), out _);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteAsync(new RemotePath("/apps/test"), CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteAsync(new RemotePath("/apps/other/file.bin"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteAsync(RemotePath.Root, CancellationToken.None));
+        await service.DeleteAsync(new RemotePath("/apps/other/file.bin"), CancellationToken.None);
         await Assert.ThrowsAsync<ArgumentException>(() => service.MoveAsync(
             new RemotePath("/apps/test/folder"), new RemotePath("/apps/test/folder/inside"), CancellationToken.None));
     }
@@ -87,7 +87,7 @@ public sealed class G13FileManagementTests
     {
         var session = new AuthenticatedSession();
         changes = new RemoteDirectoryChangePublisher();
-        return new RemoteFileCommandService(session, new AccountRemotePathScope(session), api, changes);
+        return new RemoteFileCommandService(session, new NetdiskRootPathScope(), api, changes);
     }
 
     private static BaiduFileManagementApi CreateApi() =>
