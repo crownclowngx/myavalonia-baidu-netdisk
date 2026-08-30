@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.RemoteFiles;
 using BaiduDiskPlugin.Application.Transfers;
 using BaiduDiskPlugin.Domain.Errors;
 using BaiduDiskPlugin.Domain.RemoteFiles;
@@ -15,24 +16,29 @@ internal sealed class BaiduUploadExecutor(
     IBaiduAccountSession session,
     IBaiduUploadApi uploadApi,
     IBaiduRemoteFileApi remoteFileApi,
-    IRemoteDirectoryChangePublisher changes) : ITransferTaskExecutor
+    IRemoteDirectoryChangePublisher changes,
+    IRemotePathScope? pathScope = null) : ITransferTaskExecutor
 {
+    private readonly IRemotePathScope _pathScope = pathScope ?? new AccountRemotePathScope(session);
     internal const int PartSize = 4 * 1024 * 1024;
     public TransferDirection Direction => TransferDirection.Upload;
 
-    public async Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+    public async Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(task);
         EnsureAccount(task);
         var destination = new RemotePath(task.Target);
+        _pathScope.EnsureContains(destination);
         var directory = destination.Parent ?? RemotePath.Root;
+        _pathScope.EnsureContains(directory);
         var original = CaptureFile(task.Source);
         if (original.Length != task.TotalBytes) throw ChangedFile();
 
         var blockMd5 = await CalculateBlockMd5Async(task.Source, original, cancellationToken).ConfigureAwait(false);
         EnsureUnchanged(task.Source, original);
         var precreate = await session.ExecuteAsync(
-            (token, operationToken) => uploadApi.PrecreateAsync(token, destination, original.Length, blockMd5, operationToken),
+            (token, operationToken) => uploadApi.PrecreateAsync(
+                token, destination, original.Length, blockMd5, UploadConflictPolicy.AutoRename, operationToken),
             replayAllowed: true,
             cancellationToken).ConfigureAwait(false);
 
@@ -40,7 +46,7 @@ internal sealed class BaiduUploadExecutor(
         {
             EnsureUnchanged(task.Source, original);
             changes.Publish(new RemoteDirectoryChanged(directory, task.Id));
-            return;
+            return new TransferExecutionResult();
         }
         if (string.IsNullOrWhiteSpace(precreate.UploadId))
             throw new BaiduApiException(BaiduErrorCategory.Validation, "百度服务未返回 uploadid。");
@@ -69,16 +75,22 @@ internal sealed class BaiduUploadExecutor(
         }
 
         EnsureUnchanged(task.Source, original);
+        RemotePath? actualPath = null;
         try
         {
             var created = await session.ExecuteAsync(
                 (token, operationToken) => uploadApi.CreateAsync(
-                    token, destination, original.Length, precreate.UploadId, blockMd5, operationToken),
+                    token, destination, original.Length, precreate.UploadId, blockMd5,
+                    UploadConflictPolicy.AutoRename, operationToken),
                 // create 的结果若在响应前丢失，重放会制造歧义；只允许下方目录核对。
                 replayAllowed: false,
                 cancellationToken).ConfigureAwait(false);
-            if (created.Path != destination || created.Size != original.Length)
+            // 自动重命名时服务端返回路径可能与请求路径不同，因此不能再要求完全相等；但返回路径
+            // 必须仍在同一父目录和 RemoteRoot 内，大小也必须一致，否则按完整性错误失败关闭。
+            _pathScope.EnsureContains(created.Path);
+            if (created.Path.Parent != directory || created.Size != original.Length)
                 throw new BaiduApiException(BaiduErrorCategory.Integrity, "百度创建结果与上传文件事实不一致。");
+            actualPath = created.Path;
         }
         catch (Exception exception) when (exception is BaiduApiException && !cancellationToken.IsCancellationRequested)
         {
@@ -86,6 +98,7 @@ internal sealed class BaiduUploadExecutor(
         }
 
         changes.Publish(new RemoteDirectoryChanged(directory, task.Id));
+        return new TransferExecutionResult(actualPath?.Value);
     }
 
     private void EnsureAccount(TransferTaskRecord task)

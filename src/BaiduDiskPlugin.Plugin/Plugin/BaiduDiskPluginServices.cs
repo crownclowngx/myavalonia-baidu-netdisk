@@ -2,6 +2,7 @@ using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Ports;
 using BaiduDiskPlugin.Application.Transfers;
+using BaiduDiskPlugin.Application.RemoteFiles;
 using BaiduDiskPlugin.Features.Login;
 using BaiduDiskPlugin.Domain.Transfers;
 using BaiduDiskPlugin.Infrastructure.Http;
@@ -36,6 +37,7 @@ public static class BaiduDiskPluginServices
         services.AddSingleton<ICredentialProtector, CurrentUserDpapiCredentialProtector>();
         services.AddSingleton<IBaiduCredentialStore, BaiduCredentialStore>();
         services.AddSingleton<IBaiduAccountSession, BaiduAccountSession>();
+        services.AddSingleton<IRemotePathScope, AccountRemotePathScope>();
         services.AddSingleton<IDeviceAuthorizationService, DeviceAuthorizationService>();
         services.AddSingleton<IExternalBrowserService, SystemExternalBrowserService>();
         services.AddSingleton<LoginWindowViewModelFactory>();

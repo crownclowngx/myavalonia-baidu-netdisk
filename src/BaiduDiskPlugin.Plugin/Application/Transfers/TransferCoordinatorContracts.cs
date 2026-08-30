@@ -4,6 +4,12 @@ namespace BaiduDiskPlugin.Application.Transfers;
 
 public sealed record TransferProgress(long TransferredBytes, long TotalBytes, double BytesPerSecond);
 
+/// <summary>
+/// 执行器完成后允许回写的最小事实。Coordinator 仍然独占任务状态和持久化，执行器只报告
+/// 服务端实际确认的目标，避免把队列存储职责反向泄漏给 HTTP/传输实现。
+/// </summary>
+public sealed record TransferExecutionResult(string? ActualTarget = null);
+
 /// <summary>用户可以主动清理的两类终态历史；活动任务不属于任何清理范围。</summary>
 public enum TransferHistoryScope
 {
@@ -22,7 +28,7 @@ public sealed record TransferBatchResult(
 public interface ITransferTaskExecutor
 {
     TransferDirection Direction { get; }
-    Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken);
+    Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken);
 }
 
 public interface IBaiduTransferCoordinator : ITransferRuntimeLifecycle

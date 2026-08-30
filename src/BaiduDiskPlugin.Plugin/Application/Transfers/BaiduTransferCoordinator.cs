@@ -379,8 +379,8 @@ internal sealed class BaiduTransferCoordinator(
                     var executor = _executors.TryGetValue(direction, out var found)
                         ? found
                         : throw new InvalidOperationException($"缺少 {direction} 执行器。");
-                    await executor.ExecuteAsync(task, progress, executionCancellation.Token).ConfigureAwait(false);
-                    SetTerminal(taskId, TransferTaskStatus.Completed, null, null);
+                    var result = await executor.ExecuteAsync(task, progress, executionCancellation.Token).ConfigureAwait(false);
+                    SetTerminal(taskId, TransferTaskStatus.Completed, null, null, result.ActualTarget);
                 }
                 catch (OperationCanceledException) when (executionCancellation.IsCancellationRequested)
                 {
@@ -409,7 +409,7 @@ internal sealed class BaiduTransferCoordinator(
         catch (OperationCanceledException) when (runtimeToken.IsCancellationRequested) { }
     }
 
-    private void SetTerminal(Guid taskId, TransferTaskStatus status, BaiduErrorCategory? category, string? message)
+    private void SetTerminal(Guid taskId, TransferTaskStatus status, BaiduErrorCategory? category, string? message, string? actualTarget = null)
     {
         lock (_gate)
         {
@@ -419,6 +419,9 @@ internal sealed class BaiduTransferCoordinator(
             _tasks[taskId] = task with
             {
                 Status = status,
+                Target = status == TransferTaskStatus.Completed && !string.IsNullOrWhiteSpace(actualTarget)
+                    ? actualTarget
+                    : task.Target,
                 TransferredBytes = status == TransferTaskStatus.Completed ? task.TotalBytes : task.TransferredBytes,
                 BytesPerSecond = 0,
                 ErrorCategory = category,

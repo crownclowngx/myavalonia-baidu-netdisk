@@ -5,6 +5,13 @@ namespace BaiduDiskPlugin.Domain.Transfers;
 
 public enum TransferDirection { Upload, Download }
 
+/// <summary>上传目标已存在时采用的策略；默认值刻意选择不覆盖用户已有文件。</summary>
+public enum UploadConflictPolicy
+{
+    AutoRename,
+    Overwrite
+}
+
 public enum TransferTaskStatus
 {
     Queued,

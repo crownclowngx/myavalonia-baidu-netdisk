@@ -46,6 +46,7 @@ public sealed class G6UploadTests
         Assert.Equal(Enumerable.Range(0, expectedParts), api.UploadedParts);
         Assert.All(api.UploadedContents, item => Assert.Equal(item.ExpectedMd5, Md5(item.Content)));
         Assert.Equal(1, api.CreateCount);
+        Assert.All(api.ConflictPolicies, value => Assert.Equal(UploadConflictPolicy.AutoRename, value));
         Assert.Equal("/apps/test", published!.Directory.Value);
     }
 
@@ -105,6 +106,19 @@ public sealed class G6UploadTests
         await Assert.ThrowsAsync<BaiduApiException>(() => executor.ExecuteAsync(TaskFor(file.Path, 19), new CaptureProgress(), CancellationToken.None));
 
         Assert.Equal(1, api.CreateCount);
+    }
+
+    [Fact]
+    public async Task 自动重命名返回同目录新路径时按真实创建结果成功()
+    {
+        using var file = TemporaryFile.Create(9);
+        var api = new RecordingUploadApi { CreatedPath = new RemotePath("/apps/test/中文 文件(1).bin") };
+        var executor = new BaiduUploadExecutor(new AuthenticatedSession(), api, new EmptyRemoteApi(), new RemoteDirectoryChangePublisher());
+
+        await executor.ExecuteAsync(TaskFor(file.Path, file.Length), new CaptureProgress(), CancellationToken.None);
+
+        Assert.Equal(1, api.CreateCount);
+        Assert.All(api.ConflictPolicies, value => Assert.Equal(UploadConflictPolicy.AutoRename, value));
     }
 
     [Fact]
@@ -190,13 +204,16 @@ public sealed class G6UploadTests
         public bool RapidUpload { get; init; }
         public Action? AfterPrecreate { get; init; }
         public Exception? CreateFailure { get; init; }
+        public RemotePath? CreatedPath { get; init; }
         public IReadOnlyList<string> BlockMd5 { get; private set; } = [];
         public List<int> UploadedParts { get; } = [];
         public List<(byte[] Content, string ExpectedMd5)> UploadedContents { get; } = [];
+        public List<UploadConflictPolicy> ConflictPolicies { get; } = [];
         public int CreateCount;
 
-        public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken)
+        public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken)
         {
+            ConflictPolicies.Add(conflictPolicy);
             BlockMd5 = blockMd5;
             AfterPrecreate?.Invoke();
             return Task.FromResult(new UploadPrecreateResult("upload-id", MissingParts ?? Enumerable.Range(0, blockMd5.Count).ToArray(), RapidUpload));
@@ -212,11 +229,12 @@ public sealed class G6UploadTests
             return new UploadSliceResult(BlockMd5[partIndex]);
         }
 
-        public Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken)
+        public Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken)
         {
+            ConflictPolicies.Add(conflictPolicy);
             CreateCount++;
             return CreateFailure is null
-                ? Task.FromResult(new UploadedFile(42, path, size, blockMd5.Count == 1 ? blockMd5[0] : null))
+                ? Task.FromResult(new UploadedFile(42, CreatedPath ?? path, size, blockMd5.Count == 1 ? blockMd5[0] : null))
                 : Task.FromException<UploadedFile>(CreateFailure);
         }
     }

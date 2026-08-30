@@ -31,6 +31,32 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
+    public async Task 配置的RemoteRoot是首次加载与面包屑的唯一根节点()
+    {
+        var api = new PathRecordingFileApi();
+        using var document = CreateDocument(new FakeSession(true, "/apps/test"), api);
+
+        await document.InitializeAsync(new NewDocumentActivation("测试网盘"), CancellationToken.None);
+
+        Assert.Equal("/apps/test", Assert.Single(api.Paths).Value);
+        Assert.Equal("/apps/test", document.CurrentPath.Value);
+        Assert.Equal("应用根目录", Assert.Single(document.Breadcrumbs).DisplayName);
+        Assert.False(document.GoUpCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task 导航在请求前拒绝RemoteRoot外路径()
+    {
+        var api = new PathRecordingFileApi();
+        using var document = CreateDocument(new FakeSession(true, "/apps/test"), api);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => document.NavigateAsync(new RemotePath("/apps/testing")));
+
+        Assert.Empty(api.Paths);
+        Assert.Equal("/apps/test", document.CurrentPath.Value);
+    }
+
+    [Fact]
     public async Task 迟到响应不能覆盖较新的目录()
     {
         var api = new ControlledFileApi();
@@ -402,11 +428,11 @@ public sealed class G4DriveBrowserTests
         public Task<bool> TryCopyAsync(string text, CancellationToken cancellationToken) { Value = text; return Task.FromResult(true); }
     }
 
-    private sealed class FakeSession(bool authenticated) : IBaiduAccountSession
+    private sealed class FakeSession(bool authenticated, string remoteRoot = "/") : IBaiduAccountSession
     {
         private AccountSessionSnapshot _snapshot = authenticated
-            ? AuthenticatedSnapshot()
-            : new AccountSessionSnapshot(AccountSessionState.SignedOut, new BaiduApplicationSettings("app", "/apps/test", true), null, null);
+            ? AuthenticatedSnapshot(remoteRoot)
+            : new AccountSessionSnapshot(AccountSessionState.SignedOut, new BaiduApplicationSettings("app", remoteRoot, true), null, null);
         public AccountSessionSnapshot Snapshot => _snapshot;
         public event EventHandler<AccountSessionSnapshot>? Changed;
         public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -422,12 +448,12 @@ public sealed class G4DriveBrowserTests
         }
         public void SignInForTest()
         {
-            _snapshot = AuthenticatedSnapshot();
+            _snapshot = AuthenticatedSnapshot(remoteRoot);
             Changed?.Invoke(this, _snapshot);
         }
-        private static AccountSessionSnapshot AuthenticatedSnapshot() => new(
+        private static AccountSessionSnapshot AuthenticatedSnapshot(string configuredRoot) => new(
             AccountSessionState.Authenticated,
-            new BaiduApplicationSettings("app", "/apps/test", true),
+            new BaiduApplicationSettings("app", configuredRoot, true),
             new AccountSnapshot("100", "测试账号", 1, 1000, 200, 1),
             null);
     }
@@ -470,6 +496,17 @@ public sealed class G4DriveBrowserTests
         {
             Interlocked.Increment(ref CallCount);
             return Task.FromResult(Page(path.Value, "item.bin"));
+        }
+    }
+
+    private sealed class PathRecordingFileApi : IBaiduRemoteFileApi
+    {
+        public List<RemotePath> Paths { get; } = [];
+
+        public Task<RemotePage> ListAsync(string accessToken, RemotePath path, int start, int limit, RemoteSortField sort, bool descending, CancellationToken cancellationToken)
+        {
+            Paths.Add(path);
+            return Task.FromResult(new RemotePage([], start, limit, false));
         }
     }
 

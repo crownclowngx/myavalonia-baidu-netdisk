@@ -13,7 +13,7 @@ namespace BaiduDiskPlugin.Infrastructure.Http;
 
 internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapter, IBaiduUploadApi
 {
-    public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken) =>
+    public Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken) =>
         ExecuteAsync(async () =>
         {
             var response = await clients.Pan.Request("rest/2.0/xpan/file")
@@ -24,7 +24,7 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
                     size,
                     isdir = 0,
                     autoinit = 1,
-                    rtype = 3,
+                    rtype = ToReturnType(conflictPolicy),
                     block_list = JsonSerializer.Serialize(blockMd5)
                 }, cancellationToken: cancellationToken)
                 .ReceiveJson<PrecreateDto>();
@@ -59,7 +59,7 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
             return new UploadSliceResult(response.Md5.Required("md5"));
         });
 
-    public Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, CancellationToken cancellationToken) =>
+    public Task<UploadedFile> CreateAsync(string accessToken, RemotePath path, long size, string uploadId, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken) =>
         ExecuteAsync(async () =>
         {
             var response = await clients.Pan.Request("rest/2.0/xpan/file")
@@ -69,7 +69,7 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
                     path = path.Value,
                     size,
                     isdir = 0,
-                    rtype = 3,
+                    rtype = ToReturnType(conflictPolicy),
                     uploadid = uploadId,
                     block_list = JsonSerializer.Serialize(blockMd5)
                 }, cancellationToken: cancellationToken)
@@ -81,6 +81,17 @@ internal sealed class BaiduUploadApi(BaiduFlurlClients clients) : BaiduApiAdapte
                 Math.Max(0, response.Size),
                 response.Md5);
         });
+
+    /// <summary>
+    /// 百度协议使用数字表达冲突策略。映射集中留在 HTTP 边界，领域层只使用可读枚举，
+    /// 从而避免调用方散落魔法数字，也防止未来新增策略时静默落到覆盖行为。
+    /// </summary>
+    private static int ToReturnType(UploadConflictPolicy conflictPolicy) => conflictPolicy switch
+    {
+        UploadConflictPolicy.AutoRename => 1,
+        UploadConflictPolicy.Overwrite => 3,
+        _ => throw new ArgumentOutOfRangeException(nameof(conflictPolicy), conflictPolicy, "不支持的上传冲突策略。")
+    };
 
     private sealed class PrecreateDto : ErrorFieldsDto
     {

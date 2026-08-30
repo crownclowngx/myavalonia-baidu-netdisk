@@ -15,7 +15,7 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
     internal const int BufferSize = 128 * 1024;
     public TransferDirection Direction => TransferDirection.Download;
 
-    public async Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+    public async Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
     {
         EnsureAccount(task);
         if (task.RemoteFileSystemId is not { } fileSystemId)
@@ -67,7 +67,8 @@ internal sealed class BaiduDownloadExecutor(IBaiduAccountSession session, IBaidu
                 throw new BaiduApiException(BaiduErrorCategory.Integrity, "下载文件 MD5 校验失败。");
 
             await destination.DisposeAsync().ConfigureAwait(false);
-            PublishWithoutOverwrite(temporaryPath, requestedPath);
+            var publishedPath = PublishWithoutOverwrite(temporaryPath, requestedPath);
+            return new TransferExecutionResult(publishedPath);
         }
         finally
         {

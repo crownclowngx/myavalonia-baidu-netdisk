@@ -103,6 +103,22 @@ public sealed class G5TransferCoordinatorTests
     }
 
     [Fact]
+    public async Task 完成任务持久化执行器确认的实际目标路径()
+    {
+        var coordinator = CreateCoordinator(
+            new MemoryStore(),
+            new ImmediateExecutor(TransferDirection.Upload, "/apps/test/upload (1).bin"),
+            new ImmediateExecutor(TransferDirection.Download));
+        await coordinator.StartAsync(CancellationToken.None);
+
+        await coordinator.SubmitAsync(TaskRecord(TransferDirection.Upload), CancellationToken.None);
+        await WaitForAsync(() => coordinator.Snapshot.Single().Status == TransferTaskStatus.Completed);
+
+        Assert.Equal("/apps/test/upload (1).bin", coordinator.Snapshot.Single().Target);
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public void Tool销毁只退订观察者且真实View可在Headless环境创建()
     {
         EnsureAvalonia();
@@ -306,10 +322,11 @@ public sealed class G5TransferCoordinatorTests
         }
     }
 
-    private sealed class ImmediateExecutor(TransferDirection direction) : ITransferTaskExecutor
+    private sealed class ImmediateExecutor(TransferDirection direction, string? actualTarget = null) : ITransferTaskExecutor
     {
         public TransferDirection Direction { get; } = direction;
-        public Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken) =>
+            Task.FromResult(new TransferExecutionResult(actualTarget));
     }
 
     private sealed class GateExecutor(TransferDirection direction) : ITransferTaskExecutor
@@ -321,11 +338,12 @@ public sealed class G5TransferCoordinatorTests
         public int CallCount;
         public Task FirstStarted => _first.Task;
         public Task SecondStarted => _second.Task;
-        public async Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+        public async Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref CallCount);
             (call == 1 ? _first : _second).TrySetResult();
             await _release.Task.WaitAsync(cancellationToken);
+            return new TransferExecutionResult();
         }
         public void ReleaseAll() => _release.TrySetResult();
     }
@@ -333,10 +351,10 @@ public sealed class G5TransferCoordinatorTests
     private sealed class ProgressBurstExecutor : ITransferTaskExecutor
     {
         public TransferDirection Direction => TransferDirection.Upload;
-        public Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+        public Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
         {
             for (var index = 1; index <= 1000; index++) progress.Report(new TransferProgress(index / 10, 100, 4096));
-            return Task.CompletedTask;
+            return Task.FromResult(new TransferExecutionResult());
         }
     }
 

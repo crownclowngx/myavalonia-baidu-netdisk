@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using BaiduDiskPlugin.Application.Authentication;
 using BaiduDiskPlugin.Application.Common;
 using BaiduDiskPlugin.Application.Ports;
+using BaiduDiskPlugin.Application.RemoteFiles;
 using BaiduDiskPlugin.Application.Transfers;
 using BaiduDiskPlugin.Domain.Accounts;
 using BaiduDiskPlugin.Domain.RemoteFiles;
@@ -58,11 +59,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly ILocalSaveFilePicker _saveFilePicker;
     private readonly IDownloadSubmissionService _downloadSubmission;
     private readonly IClipboardService _clipboard;
+    private readonly IRemotePathScope _pathScope;
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
     private readonly List<DriveLocation> _backStack = [];
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
     private bool _disposed;
+    private RemotePath _remoteRoot = RemotePath.Root;
     private DocumentPresentationState _presentation = new("百度网盘");
 
     public BaiduDriveDocument(
@@ -76,7 +79,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         IRemoteDirectoryChangePublisher directoryChanges,
         ILocalSaveFilePicker saveFilePicker,
         IDownloadSubmissionService downloadSubmission,
-        IClipboardService? clipboard = null)
+        IClipboardService? clipboard = null,
+        IRemotePathScope? pathScope = null)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -89,13 +93,14 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _saveFilePicker = saveFilePicker;
         _downloadSubmission = downloadSubmission;
         _clipboard = clipboard ?? UnavailableClipboardService.Instance;
+        _pathScope = pathScope ?? new AccountRemotePathScope(accountSession);
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
         RetryLoadCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
         LoginCommand = new AsyncRelayCommand(LoginAsync, () => !IsAuthenticated);
         LogoutCommand = new AsyncRelayCommand(LogoutAsync, () => IsAuthenticated);
-        GoUpCommand = new AsyncRelayCommand(GoUpAsync, () => CurrentPath.Parent is not null && CanLoad());
+        GoUpCommand = new AsyncRelayCommand(GoUpAsync, () => CurrentPath != _remoteRoot && CanLoad());
         GoBackCommand = new AsyncRelayCommand(GoBackAsync, () => CanGoBack && CanLoad());
         ActivateSelectedCommand = new AsyncRelayCommand(ActivateSelectedAsync, () => CanActivateSelected);
         OpenSelectedCommand = new AsyncRelayCommand(OpenSelectedFolderAsync, () => SelectedItem?.Model.IsDirectory == true && CanLoad());
@@ -149,6 +154,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public bool CanDownload => IsAuthenticated && !IsLoading && SelectedItem?.Model.IsDirectory == false;
     public bool CanActivateSelected => IsAuthenticated && !IsLoading && SelectedItem is not null;
     public bool CanGoBack => _backStack.Count > 0;
+    public RemotePath RemoteRoot => _remoteRoot;
     public string AccountDisplayName => Account?.DisplayName ?? "未登录";
     public string QuotaText => Account is null ? "登录后显示容量" : $"{ByteSize.Format(Account.UsedBytes)} / {ByteSize.Format(Account.TotalBytes)}";
     public double QuotaPercent => Account is null || Account.TotalBytes <= 0 ? 0 : Math.Clamp(Account.UsedBytes * 100d / Account.TotalBytes, 0, 100);
@@ -237,7 +243,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private bool CanLoad() => IsAuthenticated && !IsLoading;
     private Task RefreshAsync() => LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None);
-    private Task GoUpAsync() => CurrentPath.Parent is { } parent ? LoadAsync(parent, 0, DriveNavigationMode.PushHistory, CancellationToken.None) : Task.CompletedTask;
+    private Task GoUpAsync() => CurrentPath != _remoteRoot && CurrentPath.Parent is { } parent
+        ? LoadAsync(parent, 0, DriveNavigationMode.PushHistory, CancellationToken.None)
+        : Task.CompletedTask;
     private Task OpenSelectedFolderAsync() => SelectedItem?.Model is { IsDirectory: true } item ? LoadAsync(item.Path, 0, DriveNavigationMode.PushHistory, CancellationToken.None) : Task.CompletedTask;
     private Task NextPageAsync() => LoadAsync(CurrentPath, Start + Limit, DriveNavigationMode.Replace, CancellationToken.None);
     private Task PreviousPageAsync() => LoadAsync(CurrentPath, Math.Max(0, Start - Limit), DriveNavigationMode.Replace, CancellationToken.None);
@@ -349,6 +357,10 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private async Task LoadAsync(RemotePath path, int start, DriveNavigationMode navigationMode, CancellationToken callerCancellation)
     {
+        ArgumentNullException.ThrowIfNull(path);
+        // 所有导航入口最终都汇聚到此处，包括面包屑、后退、目录双击和测试公开入口。
+        // 在发起 HTTP 前统一校验，既避免遗漏某个 UI 命令，也阻止服务端异常数据把用户带出应用目录。
+        _pathScope.EnsureContains(path);
         if (!IsAuthenticated || _disposed || _lifetime.IsClosing) return;
         CancelCurrentLoad();
         var generation = Interlocked.Increment(ref _loadGeneration);
@@ -364,11 +376,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
                 replayAllowed: true,
                 token).ConfigureAwait(false);
 
+            foreach (var item in page.Items) _pathScope.EnsureContains(item.Path);
+
             if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested || _lifetime.IsClosing) return;
             _dispatcher.Post(() => ApplyPage(path, page, navigationMode, previous, expectedBackTarget));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException)
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException or ArgumentException)
         {
             if (generation != Volatile.Read(ref _loadGeneration) || _lifetime.IsClosing) return;
             _dispatcher.Post(() => SetState(DriveBrowserState.Faulted, exception.Message));
@@ -390,7 +404,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         SelectedItem = null;
         _items.Clear();
         foreach (var item in page.Items) _items.Add(new RemoteItemRowViewModel(item));
-        Breadcrumbs = CreateBreadcrumbs(path);
+        Breadcrumbs = CreateBreadcrumbs(path, _remoteRoot);
         SetState(_items.Count == 0 ? DriveBrowserState.Empty : DriveBrowserState.Ready, _items.Count == 0 ? "当前目录为空。" : $"已加载 {_items.Count} 项。");
         OnPropertyChanged(nameof(PageText));
         OnPropertyChanged(nameof(IsBlockingLoading));
@@ -400,11 +414,18 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         NotifyCommands();
     }
 
-    private static IReadOnlyList<BreadcrumbItem> CreateBreadcrumbs(RemotePath path)
+    private static IReadOnlyList<BreadcrumbItem> CreateBreadcrumbs(RemotePath path, RemotePath root)
     {
-        var result = new List<BreadcrumbItem> { new("根目录", RemotePath.Root) };
-        var current = RemotePath.Root;
-        foreach (var segment in path.Value.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        var rootLabel = root == RemotePath.Root ? "根目录" : "应用根目录";
+        var result = new List<BreadcrumbItem> { new(rootLabel, root) };
+        if (path == root) return result;
+
+        // 只展示 RemoteRoot 以下的相对层级，不把应用不可见的父目录泄露成可点击面包屑。
+        var relativePath = root == RemotePath.Root
+            ? path.Value.TrimStart('/')
+            : path.Value[(root.Value.Length + 1)..];
+        var current = root;
+        foreach (var segment in relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             current = current.Combine(segment);
             result.Add(new BreadcrumbItem(segment, current));
@@ -425,6 +446,10 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
 
     private void ApplyAccountSnapshot(AccountSessionSnapshot snapshot)
     {
+        var nextRoot = ResolveRemoteRoot(snapshot);
+        var rootChanged = nextRoot != _remoteRoot;
+        _remoteRoot = nextRoot;
+        OnPropertyChanged(nameof(RemoteRoot));
         Account = snapshot.Account;
         OnPropertyChanged(nameof(IsAuthenticated));
         OnPropertyChanged(nameof(AccountDisplayName));
@@ -432,17 +457,19 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         OnPropertyChanged(nameof(QuotaPercent));
         LoginCommand.NotifyCanExecuteChanged();
         LogoutCommand.NotifyCanExecuteChanged();
-        if (snapshot.Account is null)
+        if (snapshot.Account is null || rootChanged || !_pathScope.Contains(CurrentPath))
         {
             _items.Clear();
             _backStack.Clear();
-            CurrentPath = RemotePath.Root;
+            CurrentPath = _remoteRoot;
             Start = 0;
             HasNextPage = false;
-            Breadcrumbs = [new("根目录", RemotePath.Root)];
+            Breadcrumbs = CreateBreadcrumbs(_remoteRoot, _remoteRoot);
             SelectedItem = null;
             ClearNotice();
-            SetState(DriveBrowserState.AuthenticationRequired, snapshot.SafeMessage ?? "请先登录百度网盘。");
+            SetState(
+                snapshot.Account is null ? DriveBrowserState.AuthenticationRequired : DriveBrowserState.Idle,
+                snapshot.Account is null ? snapshot.SafeMessage ?? "请先登录百度网盘。" : "应用根目录已更新，正在等待刷新。");
             OnPropertyChanged(nameof(PageText));
             OnPropertyChanged(nameof(CanGoBack));
         }
@@ -451,8 +478,24 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private void ApplyAccountSnapshotAndRefresh(AccountSessionSnapshot snapshot)
     {
         var wasAuthenticated = IsAuthenticated;
+        var previousRoot = _remoteRoot;
         ApplyAccountSnapshot(snapshot);
-        if (!wasAuthenticated && IsAuthenticated && !_lifetime.IsClosing && CanLoad()) RefreshCommand.Execute(null);
+        if (IsAuthenticated && (!wasAuthenticated || previousRoot != _remoteRoot) && !_lifetime.IsClosing && CanLoad())
+            RefreshCommand.Execute(null);
+    }
+
+    private static RemotePath ResolveRemoteRoot(AccountSessionSnapshot snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(snapshot.Settings?.RemoteRoot)) return RemotePath.Root;
+        try
+        {
+            return new RemotePath(snapshot.Settings.RemoteRoot);
+        }
+        catch (ArgumentException)
+        {
+            // 配置页面负责给出具体校验错误；Document 在未修复配置前只展示安全空态，绝不据此发起请求。
+            return RemotePath.Root;
+        }
     }
 
     private void SetState(DriveBrowserState state, string message) { State = state; StatusMessage = message; }

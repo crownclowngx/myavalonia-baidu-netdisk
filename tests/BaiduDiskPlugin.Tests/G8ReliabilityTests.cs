@@ -167,11 +167,12 @@ public sealed class G8ReliabilityTests
         public TransferDirection Direction => TransferDirection.Upload;
         public Task FirstStarted => _first.Task;
         public Task SecondStarted => _second.Task;
-        public async Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
+        public async Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken)
         {
             var call = Interlocked.Increment(ref _calls);
             (call == 1 ? _first : _second).TrySetResult();
             await _release.Task.WaitAsync(cancellationToken);
+            return new TransferExecutionResult();
         }
         public void Release() => _release.TrySetResult();
     }
@@ -179,7 +180,8 @@ public sealed class G8ReliabilityTests
     private sealed class ThrowingExecutor(Exception failure) : ITransferTaskExecutor
     {
         public TransferDirection Direction => TransferDirection.Upload;
-        public Task ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken) => Task.FromException(failure);
+        public Task<TransferExecutionResult> ExecuteAsync(TransferTaskRecord task, IProgress<TransferProgress> progress, CancellationToken cancellationToken) =>
+            Task.FromException<TransferExecutionResult>(failure);
     }
 
     private sealed class MemoryStore : ITransferTaskStore
