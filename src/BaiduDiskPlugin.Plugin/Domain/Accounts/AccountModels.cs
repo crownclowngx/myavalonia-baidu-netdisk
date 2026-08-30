@@ -13,7 +13,10 @@ public sealed record AccountSnapshot(
     int VipType,
     long TotalBytes,
     long UsedBytes,
-    long Generation)
+    long Generation,
+    Uri? AvatarUri = null,
+    long? ServerFreeBytes = null,
+    bool HasExpiringQuota = false)
 {
     public long FreeBytes => Math.Max(0, TotalBytes - UsedBytes);
 }
@@ -30,6 +33,6 @@ public sealed record DeviceCodeInfo(
     DateTimeOffset ExpiresAt,
     TimeSpan PollInterval);
 
-public sealed record AccountInfo(string AccountId, string DisplayName, int VipType);
+public sealed record AccountInfo(string AccountId, string DisplayName, int VipType, Uri? AvatarUri = null);
 
-public sealed record QuotaInfo(long TotalBytes, long UsedBytes);
+public sealed record QuotaInfo(long TotalBytes, long UsedBytes, long? FreeBytes = null, bool HasExpiringQuota = false);

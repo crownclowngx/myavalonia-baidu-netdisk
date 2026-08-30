@@ -154,6 +154,41 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
+    public async Task 分类视图复用列表且选择变化异步加载详情()
+    {
+        var metadata = new RecordingMetadataQueries();
+        using var document = CreateDocument(new FakeSession(true), new ImmediateFileApi(), metadataQueries: metadata);
+
+        await document.ShowCategoryCommand.ExecuteAsync(RemoteFileCategory.Image);
+        document.SelectedItem = Assert.Single(document.Items);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (!document.HasSelectedDetails) await Task.Delay(10, timeout.Token);
+
+        Assert.Equal(RemoteFileCategory.Image, document.ActiveCategory);
+        Assert.Equal("图片", document.ActiveViewText);
+        Assert.Equal("https://thumb.test/image.jpg", document.SelectedThumbnailUrl);
+    }
+
+    [Fact]
+    public async Task 快速切换选择时迟到详情不能覆盖当前项目()
+    {
+        var metadata = new ControlledMetadataQueries();
+        using var document = CreateDocument(new FakeSession(true), new ScenarioFileApi(), metadataQueries: metadata);
+        await document.NavigateAsync(RemotePath.Root);
+        document.SelectedItem = document.Items[0];
+        var first = await metadata.TakeAsync();
+        document.SelectedItem = document.Items[1];
+        var second = await metadata.TakeAsync();
+
+        second.Complete(DetailsFor(second.Item));
+        first.Complete(DetailsFor(first.Item));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (document.SelectedDetails?.FileSystemId != second.Item.FileSystemId) await Task.Delay(10, timeout.Token);
+
+        Assert.Equal(second.Item.FileSystemId, document.SelectedDetails!.FileSystemId);
+    }
+
+    [Fact]
     public async Task 浏览命令覆盖目录分页排序空态与错误态()
     {
         var api = new ScenarioFileApi();
@@ -352,10 +387,12 @@ public sealed class G4DriveBrowserTests
         ILocalSaveFilePicker? savePicker = null,
         IDownloadSubmissionService? download = null,
         IClipboardService? clipboard = null,
-        IRemoteFileCommandService? fileCommands = null) =>
+        IRemoteFileCommandService? fileCommands = null,
+        IRemoteMetadataQueryService? metadataQueries = null) =>
         new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
             picker ?? new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
-            savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard, fileCommands: fileCommands);
+            savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard,
+            fileCommands: fileCommands, metadataQueries: metadataQueries);
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -461,6 +498,43 @@ public sealed class G4DriveBrowserTests
         public Task<RemoteFileOperationResult> MoveAsync(RemotePath source, RemotePath destination, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task DeleteAsync(RemotePath source, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
+
+    private sealed class RecordingMetadataQueries : IRemoteMetadataQueryService
+    {
+        private static readonly RemoteItem Image = Item("/image.jpg", "image.jpg");
+        public Task<RemoteFileDetails> GetDetailsAsync(RemoteItem item, CancellationToken cancellationToken) => Task.FromResult(
+            new RemoteFileDetails(item.FileSystemId, item.Path, item.Name, item.Size, false, DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow, item.Md5, RemoteFileCategory.Image, 800, 600, null, new Uri("https://thumb.test/image.jpg")));
+        public Task<RemotePage> ListCategoryAsync(RemoteFileCategory category, string? extension, int start, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(new RemotePage([Image], start, limit, false));
+        public Task<RemoteCategoryCounts> GetCategoryCountsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new RemoteCategoryCounts(new Dictionary<RemoteFileCategory, long> { [RemoteFileCategory.Image] = 1 }));
+    }
+
+    private sealed class ControlledMetadataQueries : IRemoteMetadataQueryService
+    {
+        private readonly System.Threading.Channels.Channel<DetailsCall> _calls = System.Threading.Channels.Channel.CreateUnbounded<DetailsCall>();
+        public Task<RemoteFileDetails> GetDetailsAsync(RemoteItem item, CancellationToken cancellationToken)
+        {
+            var call = new DetailsCall(item);
+            _calls.Writer.TryWrite(call);
+            return call.Task;
+        }
+        public ValueTask<DetailsCall> TakeAsync() => _calls.Reader.ReadAsync();
+        public Task<RemotePage> ListCategoryAsync(RemoteFileCategory category, string? extension, int start, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<RemoteCategoryCounts> GetCategoryCountsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class DetailsCall(RemoteItem item)
+    {
+        private readonly TaskCompletionSource<RemoteFileDetails> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public RemoteItem Item { get; } = item;
+        public Task<RemoteFileDetails> Task => _completion.Task;
+        public void Complete(RemoteFileDetails details) => _completion.TrySetResult(details);
+    }
+
+    private static RemoteFileDetails DetailsFor(RemoteItem item) => new(item.FileSystemId, item.Path, item.Name, item.Size,
+        item.IsDirectory, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, item.Md5, null, null, null, null, null);
 
     private sealed class FakeSession(bool authenticated, string remoteRoot = "/") : IBaiduAccountSession
     {

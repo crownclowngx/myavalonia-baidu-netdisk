@@ -80,7 +80,8 @@ internal sealed class BaiduAccountSession(
             Publish(new AccountSessionSnapshot(
                 AccountSessionState.Authenticated,
                 settings,
-                new AccountSnapshot(account.AccountId, account.DisplayName, account.VipType, quota.TotalBytes, quota.UsedBytes, generation),
+                new AccountSnapshot(account.AccountId, account.DisplayName, account.VipType, quota.TotalBytes, quota.UsedBytes,
+                    generation, account.AvatarUri, quota.FreeBytes, quota.HasExpiringQuota),
                 null));
         }
         catch (OperationCanceledException)
@@ -113,7 +114,8 @@ internal sealed class BaiduAccountSession(
         Publish(new AccountSessionSnapshot(
             AccountSessionState.Authenticated,
             settings,
-            new AccountSnapshot(account.AccountId, account.DisplayName, account.VipType, quota.TotalBytes, quota.UsedBytes, generation),
+            new AccountSnapshot(account.AccountId, account.DisplayName, account.VipType, quota.TotalBytes, quota.UsedBytes,
+                generation, account.AvatarUri, quota.FreeBytes, quota.HasExpiringQuota),
             null));
     }
 

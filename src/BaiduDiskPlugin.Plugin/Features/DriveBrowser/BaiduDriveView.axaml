@@ -12,7 +12,7 @@
   </UserControl.Styles>
 
   <Border Classes="drive-content">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="9">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="9">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
@@ -23,6 +23,8 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="{Binding AccountDisplayName}" FontWeight="SemiBold" />
               <TextBlock Classes="drive-caption" Text="{Binding QuotaText}" VerticalAlignment="Center" />
+              <TextBlock Classes="drive-caption" Text="{Binding AccountAvatarText}" VerticalAlignment="Center" />
+              <TextBlock Classes="drive-caption" Text="{Binding QuotaExpiryText}" VerticalAlignment="Center" />
             </StackPanel>
             <Button Grid.Column="1" Grid.RowSpan="2" Classes="drive-button compact" Content="登录" Command="{Binding LoginCommand}" IsVisible="{Binding !IsAuthenticated}" />
             <Button Grid.Column="1" Grid.RowSpan="2" Classes="drive-button compact" Content="退出" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" />
@@ -55,14 +57,29 @@
         </StackPanel>
       </Grid>
 
-      <Border Grid.Row="2" Classes="drive-notice" Classes.error="{Binding IsOperationNoticeError}" IsVisible="{Binding HasOperationNotice}">
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="5">
+        <TextBlock Text="分类：" VerticalAlignment="Center" Classes="drive-caption" />
+        <Button Classes="drive-button compact" Content="目录" Command="{Binding ShowDirectoryViewCommand}" />
+        <Button Classes="drive-button compact" Content="图片" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Image}" />
+        <Button Classes="drive-button compact" Content="视频" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Video}" />
+        <Button Classes="drive-button compact" Content="音频" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Audio}" />
+        <Button Classes="drive-button compact" Content="文档" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Document}" />
+        <Button Classes="drive-button compact" Content="应用" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Application}" />
+        <Button Classes="drive-button compact" Content="其他" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Other}" />
+        <Button Classes="drive-button compact" Content="种子" Command="{Binding ShowCategoryCommand}" CommandParameter="{x:Static domain:RemoteFileCategory.Torrent}" />
+        <TextBlock Text="{Binding ActiveViewText}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="8,0,0,0" />
+        <TextBlock Text="{Binding CategoryCountsText}" VerticalAlignment="Center" Classes="drive-caption" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+        <TextBox Width="90" Text="{Binding CategoryExtensionFilter}" PlaceholderText="扩展名" />
+      </StackPanel>
+
+      <Border Grid.Row="3" Classes="drive-notice" Classes.error="{Binding IsOperationNoticeError}" IsVisible="{Binding HasOperationNotice}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBlock Text="{Binding OperationNotice}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="drive-button compact" Content="关闭" Command="{Binding DismissNoticeCommand}" />
         </Grid>
       </Border>
 
-      <Border Grid.Row="3" Classes="drive-notice" Classes.error="{Binding IsDestructiveFileOperation}" IsVisible="{Binding IsFileOperationPending}">
+      <Border Grid.Row="4" Classes="drive-notice" Classes.error="{Binding IsDestructiveFileOperation}" IsVisible="{Binding IsFileOperationPending}">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
           <StackPanel>
             <TextBlock Text="{Binding FileOperationTitle}" FontWeight="SemiBold" />
@@ -74,10 +91,10 @@
         </Grid>
       </Border>
 
-      <ProgressBar Grid.Row="4" Height="3" IsIndeterminate="True" IsVisible="{Binding IsRefreshing}" AutomationProperties.Name="正在刷新当前目录" />
+      <ProgressBar Grid.Row="5" Height="3" IsIndeterminate="True" IsVisible="{Binding IsRefreshing}" AutomationProperties.Name="正在刷新当前目录" />
 
-      <Border Grid.Row="5" Classes="drive-panel" MinHeight="280">
-        <Grid RowDefinitions="Auto,*">
+      <Border Grid.Row="6" Classes="drive-panel" MinHeight="280">
+        <Grid RowDefinitions="Auto,*,Auto">
           <Grid ColumnDefinitions="34,*,110,150,86" Margin="8,0,8,6">
             <TextBlock />
             <Button Grid.Column="1" Classes="drive-sort" Command="{Binding SortCommand}" CommandParameter="{x:Static domain:RemoteSortField.Name}" AutomationProperties.Name="按名称排序">
@@ -138,10 +155,19 @@
               <TextBlock Text="{Binding StatusMessage}" Classes="drive-caption" />
             </StackPanel>
           </Grid>
+
+          <Border Grid.Row="2" Margin="8,6,8,8" Padding="10" Classes="drive-notice" IsVisible="{Binding HasSelectedDetails}">
+            <StackPanel Spacing="3">
+              <TextBlock Text="文件详情" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding DetailsSummary}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedDetails.Md5, StringFormat='MD5：{0}'}" IsVisible="{Binding HasSelectedDetails}" />
+              <TextBlock Text="{Binding SelectedThumbnailUrl, StringFormat='缩略图：{0}'}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasSelectedThumbnail}" />
+            </StackPanel>
+          </Border>
         </Grid>
       </Border>
 
-      <Grid Grid.Row="6" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <Grid Grid.Row="7" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <TextBlock Classes="drive-caption" Text="{Binding SelectionText}" />
           <TextBlock Classes="drive-caption" Text="·" />

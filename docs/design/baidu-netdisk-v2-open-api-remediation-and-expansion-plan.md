@@ -1,6 +1,6 @@
 # BaiduDiskPlugin V2 开放 API 修正与能力扩展计划
 
-> 计划状态：实施中；G10–G13 已完成，G14–G18 待实施；始终 `publishable=false`
+> 计划状态：实施中；G10–G14 已完成，G15–G18 待实施；始终 `publishable=false`
 > 基线日期：2026-08-30
 > 前置基线：G0–G8 与 V1-A–V1-F 已完成；G9 按产品决定永久跳过
 > 实施原则：先修正现有协议、安全与作用域问题，再补齐基础文件管理能力，最后评审付费和专项能力
@@ -12,7 +12,7 @@
 | G11 | 已完成 | 修正 RemoteRoot、路径作用域与上传冲突策略 | `docs/plan-history/baidu-netdisk/g11-v2-root-scope-and-conflict-policy.md` |
 | G12 | 已完成 | 补齐上传路由、大文件分片与下载断点续传 | `docs/plan-history/baidu-netdisk/g12-v2-transfer-protocol-completion.md` |
 | G13 | 已完成 | 新建文件夹及复制、移动、重命名、删除 | `docs/plan-history/baidu-netdisk/g13-v2-file-management.md` |
-| G14 | 待实施 | 文件详情、缩略图、分类视图与账号信息补全 | `docs/plan-history/baidu-netdisk/g14-v2-metadata-and-category-views.md` |
+| G14 | 已完成 | 文件详情、缩略图、分类视图与账号信息补全 | `docs/plan-history/baidu-netdisk/g14-v2-metadata-and-category-views.md` |
 | G15 | 待实施 | 关键词搜索、递归列表与受控增量索引 | `docs/plan-history/baidu-netdisk/g15-v2-search-and-recursive-index.md` |
 | G16 | 待实施 | 语义搜索能力探测与条件接入 | `docs/plan-history/baidu-netdisk/g16-v2-semantic-search.md` |
 | G17 | 待实施 | 分享、最近、媒体、图片、特权与 AI 能力决策 | `docs/plan-history/baidu-netdisk/g17-v2-gated-capability-decision.md` |
@@ -679,9 +679,9 @@ docs/plan-history/baidu-netdisk/
 
 ### 11.4 详情、分类与搜索
 
-- [ ] filemetas 批量上限和可选参数符合当前文档；
-- [ ] 快速选择不会显示迟到详情或缩略图；
-- [ ] 分类列表、计数、扩展名过滤和分页正确；
+- [x] filemetas 批量上限和可选参数符合当前文档；
+- [x] 快速选择不会显示迟到详情或缩略图；
+- [x] 分类列表、计数、扩展名过滤和分页正确；
 - [ ] 关键词搜索正确编码中文、空格和特殊字符；
 - [ ] 搜索结果只能操作 RemoteRoot 内对象；
 - [ ] listall 使用 cursor 并遵守频控；
@@ -806,7 +806,7 @@ V2 不得通过删除既有 G0–G8/V1 测试、降低覆盖率或把正式 Adap
 6. [ ] 下载支持安全 Range 续传、远端复核和完整校验；
 7. [x] 创建文件夹、重命名、复制、移动和删除单选闭环完成；
 8. [ ] 危险操作、部分成功和未知结果具有正确交互；
-9. [ ] 文件详情、缩略图、分类列表和分类计数可用；
+9. [x] 文件详情、缩略图 URL、分类列表和分类计数可用；
 10. [ ] 关键词搜索和递归列表遵守 RemoteRoot、cursor 与频控；
 11. [ ] 语义搜索按 capability 条件启用，未获权时安全关闭；
 12. [ ] 付费与专项能力已有明确产品结论，没有半成品入口；

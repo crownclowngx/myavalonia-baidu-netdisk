@@ -14,7 +14,8 @@ internal sealed class BaiduAccountApi(BaiduFlurlClients clients) : BaiduApiAdapt
             .SetQueryParams(new { method = "uinfo", access_token = accessToken })
             .GetJsonAsync<AccountDto>(cancellationToken: cancellationToken);
         dto.EnsureSuccess();
-        return new AccountInfo(dto.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), dto.BaiduName ?? "百度用户", dto.VipType);
+        var avatar = Uri.TryCreate(dto.AvatarUrl, UriKind.Absolute, out var parsedAvatar) ? parsedAvatar : null;
+        return new AccountInfo(dto.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), dto.BaiduName ?? "百度用户", dto.VipType, avatar);
     });
 
     public Task<QuotaInfo> GetQuotaAsync(string accessToken, CancellationToken cancellationToken) => ExecuteAsync(async () =>
@@ -23,7 +24,7 @@ internal sealed class BaiduAccountApi(BaiduFlurlClients clients) : BaiduApiAdapt
             .SetQueryParams(new { checkfree = 1, checkexpire = 1, access_token = accessToken })
             .GetJsonAsync<QuotaDto>(cancellationToken: cancellationToken);
         dto.EnsureSuccess();
-        return new QuotaInfo(Math.Max(0, dto.Total), Math.Max(0, dto.Used));
+        return new QuotaInfo(Math.Max(0, dto.Total), Math.Max(0, dto.Used), dto.Free >= 0 ? dto.Free : null, HasExpiry(dto.Expire));
     });
 
     private sealed class AccountDto : ErrorFieldsDto
@@ -31,13 +32,24 @@ internal sealed class BaiduAccountApi(BaiduFlurlClients clients) : BaiduApiAdapt
         [JsonPropertyName("uk")] public long UserId { get; init; }
         [JsonPropertyName("baidu_name")] public string? BaiduName { get; init; }
         [JsonPropertyName("vip_type")] public int VipType { get; init; }
+        [JsonPropertyName("avatar_url")] public string? AvatarUrl { get; init; }
     }
 
     private sealed class QuotaDto : ErrorFieldsDto
     {
         [JsonPropertyName("total")] public long Total { get; init; }
         [JsonPropertyName("used")] public long Used { get; init; }
+        [JsonPropertyName("free")] public long Free { get; init; } = -1;
+        [JsonPropertyName("expire")] public System.Text.Json.JsonElement Expire { get; init; }
     }
+
+    private static bool HasExpiry(System.Text.Json.JsonElement value) => value.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.Array => value.GetArrayLength() > 0,
+        System.Text.Json.JsonValueKind.Object => value.EnumerateObject().Any(),
+        System.Text.Json.JsonValueKind.Number => value.TryGetInt64(out var number) && number > 0,
+        _ => false
+    };
 }
 
 internal sealed class BaiduRemoteFileApi(BaiduFlurlClients clients) : BaiduApiAdapter, IBaiduRemoteFileApi
