@@ -210,6 +210,24 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
+    public async Task 语义入口仅在探测可用后启用并展示限长摘要()
+    {
+        var hitItem = Item("/apps/test/report.pdf", "report.pdf");
+        var semantic = new FixedSemanticSearchService(new SemanticSearchHit(hitItem, RemoteFileCategory.Document, "命中内容", "安全摘要", null));
+        using var document = CreateDocument(new FakeSession(true, "/apps/test"), new ImmediateFileApi(), semanticSearch: semantic);
+
+        Assert.False(document.IsSemanticSearchAvailable);
+        await document.ProbeSemanticCapabilityCommand.ExecuteAsync(null);
+        Assert.True(document.IsSemanticSearchAvailable);
+        document.SemanticQuery = "预算报告";
+        await document.SemanticSearchCommand.ExecuteAsync(null);
+        document.SelectedItem = Assert.Single(document.Items);
+
+        Assert.Equal(DriveContentMode.SemanticSearch, document.ContentMode);
+        Assert.Equal("安全摘要", document.SelectedSemanticSummary);
+    }
+
+    [Fact]
     public async Task 浏览命令覆盖目录分页排序空态与错误态()
     {
         var api = new ScenarioFileApi();
@@ -410,11 +428,12 @@ public sealed class G4DriveBrowserTests
         IClipboardService? clipboard = null,
         IRemoteFileCommandService? fileCommands = null,
         IRemoteMetadataQueryService? metadataQueries = null,
-        IRemoteSearchService? searchQueries = null) =>
+        IRemoteSearchService? searchQueries = null,
+        ISemanticSearchService? semanticSearch = null) =>
         new(session, api, new FakeLoginDialog(), dispatcher ?? new ImmediateDispatcher(), new FakeLifetime(),
             picker ?? new EmptyFilePicker(), new NoopUploadSubmission(), changes ?? new RemoteDirectoryChangePublisher(),
             savePicker ?? new EmptySaveFilePicker(), download ?? new NoopDownloadSubmission(), clipboard,
-            fileCommands: fileCommands, metadataQueries: metadataQueries, searchQueries: searchQueries);
+            fileCommands: fileCommands, metadataQueries: metadataQueries, searchQueries: searchQueries, semanticSearch: semanticSearch);
 
     private static RemotePage Page(string path, string name) => new([Item($"{path}/{name}", name)], 0, 100, false);
 
@@ -574,6 +593,18 @@ public sealed class G4DriveBrowserTests
         public Task<RemoteSearchPage> Task => _completion.Task;
         public void Complete(string name) => _completion.TrySetResult(new RemoteSearchPage(
             [Item($"/apps/test/{name}", name)], page, limit, false));
+    }
+
+    private sealed class FixedSemanticSearchService(SemanticSearchHit hit) : ISemanticSearchService
+    {
+        public SemanticSearchCapability Capability { get; private set; }
+        public Task<SemanticSearchCapability> ProbeAsync(CancellationToken cancellationToken)
+        {
+            Capability = SemanticSearchCapability.Available;
+            return Task.FromResult(Capability);
+        }
+        public Task<IReadOnlyList<SemanticSearchHit>> SearchAsync(string query, RemoteFileCategory? category, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SemanticSearchHit>>([hit]);
     }
 
     private sealed class DetailsCall(RemoteItem item)

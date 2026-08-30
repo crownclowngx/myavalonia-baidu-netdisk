@@ -10,3 +10,7 @@ create、用户确认和本地文件发布不自动重试。401 或 errno -6 可
 
 URL、query、表单、响应正文和异常在输出前统一删除 client_secret、Token、device/user code、dlink
 以及用户本地绝对路径。脱敏器失败时返回保守摘要，不回退到原文。
+
+语义搜索使用 `error_no` 字段；通用解析器同时识别 `errno`、`error_code` 和 `error_no`。V2 已冻结：
+20011 映射 Quota、20012 映射 RateLimited、20013 映射 Permission。能力探测只把稳定分类转换为 UI capability，
+认证或暂态网络错误仍保持 Unknown 并允许用户稍后手动重试。

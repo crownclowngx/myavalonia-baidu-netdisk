@@ -38,6 +38,7 @@ public sealed partial class App : Avalonia.Application
                 registration.Services.AddSingleton<IBaiduFileManagementApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduFileMetadataApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduFileSearchApi>(offlineApis);
+                registration.Services.AddSingleton<IBaiduSemanticSearchApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduUploadApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduDownloadApi>(offlineApis);
                 var demoTransfers = new StandaloneDemoTransferCoordinator();

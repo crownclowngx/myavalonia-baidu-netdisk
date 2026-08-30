@@ -136,7 +136,7 @@ internal static class BaiduApiErrorParser
         try
         {
             using var document = JsonDocument.Parse(body);
-            foreach (var name in new[] { "errno", "error_code" })
+            foreach (var name in new[] { "errno", "error_code", "error_no" })
             {
                 if (document.RootElement.TryGetProperty(name, out var property) && property.TryGetInt32(out var code))
                 {
@@ -182,7 +182,9 @@ internal static class BaiduApiErrorParser
         (-8, _) => BaiduErrorCategory.Conflict,
         (-9, _) => BaiduErrorCategory.NotFound,
         (-10, _) => BaiduErrorCategory.Quota,
-        (31034, _) or (_, "slow_down") => BaiduErrorCategory.RateLimited,
+        (20012, _) or (31034, _) or (_, "slow_down") => BaiduErrorCategory.RateLimited,
+        (20011, _) => BaiduErrorCategory.Quota,
+        (20013, _) => BaiduErrorCategory.Permission,
         (_, "access_denied") => BaiduErrorCategory.Permission,
         _ => BaiduErrorCategory.Unknown
     };

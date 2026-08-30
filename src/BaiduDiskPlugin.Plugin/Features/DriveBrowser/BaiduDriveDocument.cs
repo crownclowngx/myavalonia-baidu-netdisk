@@ -16,7 +16,7 @@ namespace BaiduDiskPlugin.Features.DriveBrowser;
 public enum DriveBrowserState { Idle, AuthenticationRequired, Loading, Ready, Empty, Faulted }
 public enum DriveNoticeKind { Information, Error }
 public enum DriveFileOperation { None, CreateDirectory, Rename, Copy, Move, Delete }
-public enum DriveContentMode { Directory, Category, KeywordSearch, SessionIndex }
+public enum DriveContentMode { Directory, Category, KeywordSearch, SessionIndex, SemanticSearch }
 public sealed record BreadcrumbItem(string DisplayName, RemotePath Path);
 internal sealed record DriveLocation(RemotePath Path, int Start);
 internal enum DriveNavigationMode { Replace, PushHistory, Back }
@@ -65,6 +65,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     private readonly IRemoteFileCommandService? _fileCommands;
     private readonly IRemoteMetadataQueryService? _metadataQueries;
     private readonly IRemoteSearchService? _searchQueries;
+    private readonly ISemanticSearchService? _semanticSearch;
+    private readonly Dictionary<long, SemanticSearchHit> _semanticHits = [];
     private readonly ObservableCollection<RemoteItemRowViewModel> _items = [];
     private readonly List<DriveLocation> _backStack = [];
     private CancellationTokenSource? _loadCancellation;
@@ -90,7 +92,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         IRemotePathScope? pathScope = null,
         IRemoteFileCommandService? fileCommands = null,
         IRemoteMetadataQueryService? metadataQueries = null,
-        IRemoteSearchService? searchQueries = null)
+        IRemoteSearchService? searchQueries = null,
+        ISemanticSearchService? semanticSearch = null)
     {
         _accountSession = accountSession;
         _remoteFileApi = remoteFileApi;
@@ -107,6 +110,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _fileCommands = fileCommands;
         _metadataQueries = metadataQueries;
         _searchQueries = searchQueries;
+        _semanticSearch = semanticSearch;
         Items = new ReadOnlyObservableCollection<RemoteItemRowViewModel>(_items);
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanLoad);
@@ -142,10 +146,13 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             () => LoadSearchAsync(1, CancellationToken.None),
             () => CanSearch,
             AsyncRelayCommandOptions.AllowConcurrentExecutions);
-        ClearSearchCommand = new AsyncRelayCommand(ShowDirectoryViewAsync, () => ContentMode is DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex && CanLoad());
+        ClearSearchCommand = new AsyncRelayCommand(ShowDirectoryViewAsync,
+            () => ContentMode is (DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex or DriveContentMode.SemanticSearch) && CanLoad());
         BuildIndexCommand = new AsyncRelayCommand(BuildIndexAsync, () => CanSearch);
         SearchIndexCommand = new RelayCommand(SearchCurrentIndex, () => CanSearch && _searchQueries?.CurrentIndex is not null);
         OpenContainingDirectoryCommand = new AsyncRelayCommand(OpenContainingDirectoryAsync, () => CanOpenContainingDirectory);
+        ProbeSemanticCapabilityCommand = new AsyncRelayCommand(ProbeSemanticCapabilityAsync, () => _semanticSearch is not null && IsAuthenticated && !IsLoading);
+        SemanticSearchCommand = new AsyncRelayCommand(SemanticSearchAsync, () => CanRunSemanticSearch);
 
         _accountSession.Changed += OnAccountChanged;
         _directoryChanges.Changed += OnRemoteDirectoryChanged;
@@ -184,6 +191,9 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private bool _searchRecursively = true;
     [ObservableProperty] private RemoteFileCategory? _searchCategory;
     [ObservableProperty] private string _indexStatusText = "会话索引尚未建立";
+    [ObservableProperty] private SemanticSearchCapability _semanticCapability;
+    [ObservableProperty] private string _semanticQuery = string.Empty;
+    [ObservableProperty] private string _semanticStatusText = "语义搜索尚未探测";
 
     public bool IsAuthenticated => Account is not null;
     public bool IsLoading => State == DriveBrowserState.Loading;
@@ -223,15 +233,20 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public bool IsCategoryView => ActiveCategory is not null;
     public bool IsSearchView => ContentMode == DriveContentMode.KeywordSearch;
     public bool IsIndexView => ContentMode == DriveContentMode.SessionIndex;
+    public bool IsSemanticSearchView => ContentMode == DriveContentMode.SemanticSearch;
+    public bool IsSemanticSearchAvailable => SemanticCapability == SemanticSearchCapability.Available;
     public bool CanSearch => _searchQueries is not null && IsAuthenticated && !string.IsNullOrWhiteSpace(SearchKeyword);
+    public bool CanRunSemanticSearch => _semanticSearch is not null && IsAuthenticated && !IsLoading
+        && IsSemanticSearchAvailable && !string.IsNullOrWhiteSpace(SemanticQuery);
     public bool CanOpenContainingDirectory => IsAuthenticated && !IsLoading
-        && ContentMode is (DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex)
+        && ContentMode is (DriveContentMode.KeywordSearch or DriveContentMode.SessionIndex or DriveContentMode.SemanticSearch)
         && SelectedItem is not null;
     public string ActiveViewText => ContentMode switch
     {
         DriveContentMode.Category when ActiveCategory is { } category => CategoryName(category),
         DriveContentMode.KeywordSearch => "关键词搜索",
         DriveContentMode.SessionIndex => "会话索引",
+        DriveContentMode.SemanticSearch => "语义搜索",
         _ => "目录"
     };
     public string DetailsSummary => SelectedDetails is null ? string.Empty
@@ -240,6 +255,10 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
           + (SelectedDetails.DurationSeconds is { } duration ? $" · {TimeSpan.FromSeconds(duration):g}" : string.Empty);
     public string? SelectedThumbnailUrl => SelectedDetails?.ThumbnailUri?.AbsoluteUri;
     public bool HasSelectedThumbnail => SelectedDetails?.ThumbnailUri is not null;
+    public string SelectedSemanticSummary => SelectedItem is not null && _semanticHits.TryGetValue(SelectedItem.Model.FileSystemId, out var hit)
+        ? hit.Abstract ?? hit.Content ?? string.Empty
+        : string.Empty;
+    public bool HasSelectedSemanticSummary => !string.IsNullOrWhiteSpace(SelectedSemanticSummary);
     public string AccountAvatarText => Account?.AvatarUri is null ? string.Empty : "头像信息可用";
     public string QuotaExpiryText => Account?.HasExpiringQuota == true ? "含限时容量" : string.Empty;
     public bool CanGoBack => _backStack.Count > 0;
@@ -289,6 +308,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public IAsyncRelayCommand BuildIndexCommand { get; }
     public IRelayCommand SearchIndexCommand { get; }
     public IAsyncRelayCommand OpenContainingDirectoryCommand { get; }
+    public IAsyncRelayCommand ProbeSemanticCapabilityCommand { get; }
+    public IAsyncRelayCommand SemanticSearchCommand { get; }
 
     public async ValueTask InitializeAsync(DocumentActivation activation, CancellationToken cancellationToken)
     {
@@ -324,6 +345,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         ClearSelectionCommand.NotifyCanExecuteChanged();
         NotifyFileOperationCommands();
         OnPropertyChanged(nameof(CanOpenContainingDirectory));
+        OnPropertyChanged(nameof(SelectedSemanticSummary));
+        OnPropertyChanged(nameof(HasSelectedSemanticSummary));
         OpenContainingDirectoryCommand.NotifyCanExecuteChanged();
         StartDetailsLoad(value?.Model);
     }
@@ -383,6 +406,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     {
         OnPropertyChanged(nameof(IsSearchView));
         OnPropertyChanged(nameof(IsIndexView));
+        OnPropertyChanged(nameof(IsSemanticSearchView));
         OnPropertyChanged(nameof(ActiveViewText));
         OnPropertyChanged(nameof(CanOpenContainingDirectory));
         ClearSearchCommand.NotifyCanExecuteChanged();
@@ -397,12 +421,26 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         SearchIndexCommand.NotifyCanExecuteChanged();
     }
 
+    partial void OnSemanticCapabilityChanged(SemanticSearchCapability value)
+    {
+        OnPropertyChanged(nameof(IsSemanticSearchAvailable));
+        OnPropertyChanged(nameof(CanRunSemanticSearch));
+        SemanticSearchCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSemanticQueryChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanRunSemanticSearch));
+        SemanticSearchCommand.NotifyCanExecuteChanged();
+    }
+
     private bool CanLoad() => IsAuthenticated && !IsLoading;
     private Task RefreshAsync() => ContentMode switch
     {
         DriveContentMode.Category when ActiveCategory is { } category => LoadCategoryAsync(category, Start, CancellationToken.None),
         DriveContentMode.KeywordSearch => LoadSearchAsync(Start / Math.Max(1, Limit) + 1, CancellationToken.None),
         DriveContentMode.SessionIndex => RefreshIndexAsync(),
+        DriveContentMode.SemanticSearch => SemanticSearchAsync(),
         _ => LoadAsync(CurrentPath, Start, DriveNavigationMode.Replace, CancellationToken.None)
     };
     private Task RefreshIndexAsync() { SearchCurrentIndex(); return Task.CompletedTask; }
@@ -697,6 +735,76 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         NotifyCommands();
     }
 
+    private async Task ProbeSemanticCapabilityAsync()
+    {
+        if (_semanticSearch is null) return;
+        try
+        {
+            SemanticStatusText = "正在探测语义搜索权限";
+            var capability = await _semanticSearch.ProbeAsync(_lifetime.ClosingToken).ConfigureAwait(false);
+            _dispatcher.Post(() =>
+            {
+                SemanticCapability = capability;
+                SemanticStatusText = capability switch
+                {
+                    SemanticSearchCapability.Available => "语义搜索可用",
+                    SemanticSearchCapability.PermissionRequired => "当前应用未获得语义搜索权限",
+                    SemanticSearchCapability.QuotaLimited => "语义搜索配额或频率受限",
+                    SemanticSearchCapability.Unavailable => "当前环境不提供语义搜索",
+                    _ => "语义搜索状态未知"
+                };
+            });
+        }
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException or ArgumentException)
+        {
+            _dispatcher.Post(() =>
+            {
+                SemanticCapability = SemanticSearchCapability.Unknown;
+                SemanticStatusText = "探测失败，可稍后重试；关键词搜索仍可使用";
+                SetNotice(exception.Message, DriveNoticeKind.Error);
+            });
+        }
+    }
+
+    private async Task SemanticSearchAsync()
+    {
+        if (_semanticSearch is null || !CanRunSemanticSearch) return;
+        CancelCurrentLoad();
+        var generation = Interlocked.Increment(ref _loadGeneration);
+        _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.ClosingToken);
+        var token = _loadCancellation.Token;
+        _dispatcher.Post(() => SetState(DriveBrowserState.Loading, "正在执行语义搜索"));
+        try
+        {
+            var results = await _semanticSearch.SearchAsync(SemanticQuery, SearchCategory, Math.Min(Limit, 100), token).ConfigureAwait(false);
+            if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested || _lifetime.IsClosing) return;
+            _dispatcher.Post(() =>
+            {
+                _semanticHits.Clear();
+                foreach (var hit in results) _semanticHits[hit.Item.FileSystemId] = hit;
+                ActiveCategory = null;
+                ContentMode = DriveContentMode.SemanticSearch;
+                Start = 0;
+                HasNextPage = false;
+                ReplaceVisibleItems(results.Select(hit => hit.Item).ToArray(),
+                    results.Count == 0 ? "语义搜索没有结果。" : $"语义搜索命中 {results.Count} 项。");
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is BaiduApiException or InvalidOperationException or ArgumentException)
+        {
+            if (generation == Volatile.Read(ref _loadGeneration))
+                _dispatcher.Post(() =>
+                {
+                    SemanticCapability = _semanticSearch.Capability;
+                    SemanticStatusText = SemanticCapability == SemanticSearchCapability.Available
+                        ? "语义搜索可用"
+                        : "语义搜索能力已变化，请查看提示";
+                    SetNotice(exception.Message, DriveNoticeKind.Error);
+                });
+        }
+    }
+
     private void StartDetailsLoad(RemoteItem? item)
     {
         _detailsCancellation?.Cancel();
@@ -853,6 +961,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         _remoteRoot = nextRoot;
         OnPropertyChanged(nameof(RemoteRoot));
         Account = snapshot.Account;
+        SemanticCapability = _semanticSearch?.Capability ?? SemanticSearchCapability.Unknown;
         OnPropertyChanged(nameof(IsAuthenticated));
         OnPropertyChanged(nameof(AccountDisplayName));
         OnPropertyChanged(nameof(QuotaText));
@@ -871,6 +980,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
             HasNextPage = false;
             Breadcrumbs = CreateBreadcrumbs(_remoteRoot, _remoteRoot);
             SelectedItem = null;
+            _semanticHits.Clear();
+            SemanticStatusText = snapshot.Account is null ? "登录后可探测语义搜索" : "语义搜索尚未探测";
             ClearNotice();
             SetState(
                 snapshot.Account is null ? DriveBrowserState.AuthenticationRequired : DriveBrowserState.Idle,
@@ -934,6 +1045,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         BuildIndexCommand.NotifyCanExecuteChanged();
         SearchIndexCommand.NotifyCanExecuteChanged();
         OpenContainingDirectoryCommand.NotifyCanExecuteChanged();
+        ProbeSemanticCapabilityCommand.NotifyCanExecuteChanged();
+        SemanticSearchCommand.NotifyCanExecuteChanged();
         NotifyFileOperationCommands();
     }
 

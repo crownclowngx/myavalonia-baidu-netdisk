@@ -12,7 +12,7 @@
   </UserControl.Styles>
 
   <Border Classes="drive-content">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="9">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="9">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock FontSize="19" FontWeight="SemiBold" Text="百度网盘" />
@@ -88,14 +88,23 @@
         </StackPanel>
       </Grid>
 
-      <Border Grid.Row="4" Classes="drive-notice" Classes.error="{Binding IsOperationNoticeError}" IsVisible="{Binding HasOperationNotice}">
+      <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+        <Button Classes="drive-button" Content="探测语义搜索" Command="{Binding ProbeSemanticCapabilityCommand}" />
+        <TextBlock Grid.Column="1" Text="{Binding SemanticStatusText}" Classes="drive-caption" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSemanticSearchAvailable}">
+          <TextBox Width="320" Text="{Binding SemanticQuery}" PlaceholderText="用自然语言描述要查找的内容" />
+          <Button Classes="drive-button primary" Content="语义搜索" Command="{Binding SemanticSearchCommand}" />
+        </StackPanel>
+      </Grid>
+
+      <Border Grid.Row="5" Classes="drive-notice" Classes.error="{Binding IsOperationNoticeError}" IsVisible="{Binding HasOperationNotice}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBlock Text="{Binding OperationNotice}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="drive-button compact" Content="关闭" Command="{Binding DismissNoticeCommand}" />
         </Grid>
       </Border>
 
-      <Border Grid.Row="5" Classes="drive-notice" Classes.error="{Binding IsDestructiveFileOperation}" IsVisible="{Binding IsFileOperationPending}">
+      <Border Grid.Row="6" Classes="drive-notice" Classes.error="{Binding IsDestructiveFileOperation}" IsVisible="{Binding IsFileOperationPending}">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
           <StackPanel>
             <TextBlock Text="{Binding FileOperationTitle}" FontWeight="SemiBold" />
@@ -107,9 +116,9 @@
         </Grid>
       </Border>
 
-      <ProgressBar Grid.Row="6" Height="3" IsIndeterminate="True" IsVisible="{Binding IsRefreshing}" AutomationProperties.Name="正在刷新当前目录" />
+      <ProgressBar Grid.Row="7" Height="3" IsIndeterminate="True" IsVisible="{Binding IsRefreshing}" AutomationProperties.Name="正在刷新当前目录" />
 
-      <Border Grid.Row="7" Classes="drive-panel" MinHeight="280">
+      <Border Grid.Row="8" Classes="drive-panel" MinHeight="280">
         <Grid RowDefinitions="Auto,*,Auto">
           <Grid ColumnDefinitions="34,*,110,150,86" Margin="8,0,8,6">
             <TextBlock />
@@ -179,12 +188,13 @@
               <TextBlock Text="{Binding DetailsSummary}" TextWrapping="Wrap" />
               <TextBlock Text="{Binding SelectedDetails.Md5, StringFormat='MD5：{0}'}" IsVisible="{Binding HasSelectedDetails}" />
               <TextBlock Text="{Binding SelectedThumbnailUrl, StringFormat='缩略图：{0}'}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasSelectedThumbnail}" />
+              <TextBlock Text="{Binding SelectedSemanticSummary, StringFormat='语义命中：{0}'}" TextWrapping="Wrap" MaxHeight="80" IsVisible="{Binding HasSelectedSemanticSummary}" />
             </StackPanel>
           </Border>
         </Grid>
       </Border>
 
-      <Grid Grid.Row="8" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <Grid Grid.Row="9" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <TextBlock Classes="drive-caption" Text="{Binding SelectionText}" />
           <TextBlock Classes="drive-caption" Text="·" />

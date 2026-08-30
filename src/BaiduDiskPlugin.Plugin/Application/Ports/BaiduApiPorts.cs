@@ -64,6 +64,18 @@ public interface IBaiduFileSearchApi
         CancellationToken cancellationToken);
 }
 
+public interface IBaiduSemanticSearchApi
+{
+    Task<IReadOnlyList<SemanticSearchHit>> SearchAsync(
+        string accessToken,
+        long userId,
+        RemotePath root,
+        string query,
+        RemoteFileCategory? category,
+        int limit,
+        CancellationToken cancellationToken);
+}
+
 public interface IBaiduUploadApi
 {
     Task<UploadPrecreateResult> PrecreateAsync(string accessToken, RemotePath path, long size, IReadOnlyList<string> blockMd5, UploadConflictPolicy conflictPolicy, CancellationToken cancellationToken);
