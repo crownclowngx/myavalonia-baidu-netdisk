@@ -12,7 +12,7 @@
 
 - 增加文件操作领域模型与明确的 fail、自动重命名、覆盖冲突策略；
 - `IBaiduFileManagementApi` 分离 create directory 与 filemanager，不并入大型网盘服务；
-- HTTP Adapter 使用公开 `method=create` 与同步 `method=filemanager&async=0`；
+- HTTP Adapter 使用公开 `method=create`；filemanager 的 query 携带 method/opera，表单携带 `async=0` 与 filelist；
 - copy/move/rename/delete 请求形状集中映射，复制默认 `newcopy`，移动与重命名默认 fail；
 - `IRemoteFileCommandService` 统一认证、RemoteRoot、名称、根目录保护、移动到自身子目录和目录失效事件；
 - 非幂等请求不允许 Token 刷新后盲目重放；

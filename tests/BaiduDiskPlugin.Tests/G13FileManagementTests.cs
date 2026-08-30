@@ -50,10 +50,12 @@ public sealed class G13FileManagementTests
         await api.ExecuteAsync("token", [request], CancellationToken.None);
 
         http.ShouldHaveCalled("https://pan.baidu.com/rest/2.0/xpan/file*")
-            .WithVerb(HttpMethod.Post).WithQueryParam("opera", opera).WithQueryParam("async", "0")
+            .WithVerb(HttpMethod.Post).WithQueryParam("opera", opera)
             .Times(1);
         var requestBody = http.CallLog.Single().RequestBody ?? string.Empty;
-        Assert.Contains(bodyPart, Uri.UnescapeDataString(requestBody), StringComparison.Ordinal);
+        var decodedBody = Uri.UnescapeDataString(requestBody);
+        Assert.Contains("async=0", decodedBody, StringComparison.Ordinal);
+        Assert.Contains(bodyPart, decodedBody, StringComparison.Ordinal);
     }
 
     [Fact]

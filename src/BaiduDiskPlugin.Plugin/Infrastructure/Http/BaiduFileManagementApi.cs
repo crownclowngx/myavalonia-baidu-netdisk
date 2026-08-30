@@ -30,8 +30,8 @@ internal sealed class BaiduFileManagementApi(BaiduFlurlClients clients) : BaiduA
             if (requests.Any(value => value.Operation != operation))
                 throw new ArgumentException("一次请求只能包含同一种文件操作。", nameof(requests));
             var response = await clients.Pan.Request("rest/2.0/xpan/file")
-                .SetQueryParams(new { method = "filemanager", access_token = accessToken, opera = OperationName(operation), @async = 0 })
-                .PostUrlEncodedAsync(new { filelist = JsonSerializer.Serialize(requests.Select(ToWireRequest)) }, cancellationToken: cancellationToken)
+                .SetQueryParams(new { method = "filemanager", access_token = accessToken, opera = OperationName(operation) })
+                .PostUrlEncodedAsync(new { @async = 0, filelist = JsonSerializer.Serialize(requests.Select(ToWireRequest)) }, cancellationToken: cancellationToken)
                 .ReceiveJson<FileManagerDto>();
             response.EnsureSuccess();
             if (response.Info is { Count: > 0 } && response.Info.Any(value => value.Errno != 0))
