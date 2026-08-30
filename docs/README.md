@@ -43,6 +43,7 @@ Standalone 适合快速检查 AXAML、编译绑定、命令和插件自身对象
 5. [项目、Host 与 Standalone 窗口职责](project-and-window-responsibilities.md)
 6. [G8 开发期封板记录](plan-history/baidu-netdisk/g8-reliability-security-ui-closure.md)
 7. [V1 版本交互改造计划](design/baidu-netdisk-v1-interaction-refactor-plan.md)
+8. [V2 开放 API 修正与能力扩展计划](design/baidu-netdisk-v2-open-api-remediation-and-expansion-plan.md)
 
 ## 开发前记住
 
