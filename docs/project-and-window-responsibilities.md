@@ -32,6 +32,11 @@ Standalone 的 `MainWindow` 是开发工作台，不是插件对 Host 暴露的�
 - 为插件确实需要的 Host Port 提供显式、可识别的开发 Stub；
 - 在插件贡献增多时，扩展成简单的 Document/Tool 浏览工作台，但继续复用 Module 的登记事实。
 
+V2 默认离线组合使用 `StandalonePreviewAccountSession` 和 `StandaloneOfflineApis`：前者只提供固定演示账号，
+后者只返回固定目录、详情、分类、关键词、listall 与语义结果。它们不读取正式设置、凭据、Token 或用户目录，
+也不会发送网络请求；文件管理只返回演示结果，上传和下载继续失败关闭。只有开发者显式设置
+`BAIDU_NETDISK_STANDALONE_REAL_NETWORK=1` 才移除这组离线覆盖，且该模式不属于本地门禁。
+
 它不负责证明以下行为：
 
 - manifest 发现、Plugin SDK 兼容检查和程序集加载上下文；

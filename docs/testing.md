@@ -17,9 +17,12 @@ dotnet test tests/BaiduDiskPlugin.Tests/BaiduDiskPlugin.Tests.csproj -c Debug --
   /p:CollectCoverage=true /p:Threshold=65 /p:ThresholdType=branch /p:ThresholdStat=total
 ```
 
-当前结果：141 个离线测试，Plugin 行覆盖率 84.90%，分支覆盖率 65.25%。关键安全、状态转换、
+G18 实验性集成结果：206 个离线测试，Plugin 行覆盖率 86.17%，分支覆盖率 66.08%。关键安全、状态转换、
 认证重放、原子 JSON、上传 create 不确定边界、下载原子发布、Document 导航/排序、传输历史清理、
-批量控制和稳定任务行投影均有逐项测试。
+批量控制、文件管理、详情/分类、关键词/listall、会话索引和语义 capability 均有逐项测试。
 
 G9 已按产品决定永久跳过。测试门禁不包含 AIFLOW、Windows CI/Smoke、ReleaseAcceptance、ZIP/package、
 ALC、真实 Host 或真实百度账号；这些项目未执行，也不得被表述为已经通过。
+
+G18 的完整本地门禁已执行，但这只是实验性开发基线，不代表交互冻结或最终封板。后续交互修改必须重新运行
+受影响测试；最终封板由独立任务重新确认门禁、文档和发布边界。

@@ -76,7 +76,11 @@
         <TextBox Text="{Binding SearchKeyword}" PlaceholderText="在网盘中搜索关键字" />
         <CheckBox Grid.Column="1" Content="应用根目录" IsChecked="{Binding SearchInApplicationRoot}" VerticalAlignment="Center" />
         <CheckBox Grid.Column="2" Content="递归" IsChecked="{Binding SearchRecursively}" VerticalAlignment="Center" />
-        <ComboBox Grid.Column="3" Width="88" ItemsSource="{Binding SearchCategories}" SelectedItem="{Binding SearchCategory}" PlaceholderText="全部分类" />
+        <ComboBox Grid.Column="3" Width="96" ItemsSource="{Binding SearchCategoryOptions}" SelectedItem="{Binding SelectedSearchCategoryOption}" PlaceholderText="全部分类">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:RemoteCategoryFilterOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5">
           <Button Classes="drive-button primary" Content="搜索" Command="{Binding SearchCommand}" />
           <Button Classes="drive-button" Content="返回目录" Command="{Binding ClearSearchCommand}" />
@@ -168,11 +172,11 @@
               <Button Classes="drive-button primary" Content="登录百度网盘" Command="{Binding LoginCommand}" />
             </StackPanel>
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsVisible="{Binding IsEmpty}">
-              <TextBlock Text="当前目录为空" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding EmptyStateTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
               <Button Classes="drive-button" Content="上传文件" Command="{Binding UploadCommand}" />
             </StackPanel>
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Spacing="8" IsVisible="{Binding ShowBlockingFault}">
-              <TextBlock Text="目录加载失败" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding FaultStateTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
               <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" HorizontalAlignment="Center" />
               <Button Classes="drive-button" Content="重试" Command="{Binding RetryLoadCommand}" />
             </StackPanel>

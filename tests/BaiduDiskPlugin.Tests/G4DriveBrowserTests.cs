@@ -228,6 +228,98 @@ public sealed class G4DriveBrowserTests
     }
 
     [Fact]
+    public async Task V2组合状态的派生文案和命令条件保持一致()
+    {
+        var searches = new ControlledSearchQueries();
+        var semanticHit = new SemanticSearchHit(Item("/apps/test/report.pdf", "report.pdf"), RemoteFileCategory.Document, "内容", null, null);
+        using var document = CreateDocument(new FakeSession(true, "/apps/test"),
+            new FixedFileApi(new RemotePage([Item("/apps/test/file.bin", "file.bin")], 0, 100, false)),
+            fileCommands: new RecordingFileCommands(), searchQueries: searches, semanticSearch: new FixedSemanticSearchService(semanticHit));
+        await document.NavigateAsync(new RemotePath("/apps/test"));
+
+        var directory = new RemoteItemRowViewModel(new RemoteItem(9, new RemotePath("/apps/test/folder"), "folder", 0, true, DateTimeOffset.UtcNow, null));
+        var file = new RemoteItemRowViewModel(Item("/apps/test/file.bin", "file.bin"));
+        Assert.Equal("文件夹", directory.TypeText);
+        Assert.Equal("—", directory.SizeText);
+        Assert.Equal("文件", file.TypeText);
+        Assert.NotEqual("—", file.SizeText);
+
+        document.SelectedItem = document.Items.First();
+        Assert.True(document.CanManageSelected);
+        foreach (var operation in Enum.GetValues<DriveFileOperation>())
+        {
+            document.PendingFileOperation = operation;
+            _ = document.FileOperationTitle;
+            _ = document.FileOperationHint;
+        }
+
+        document.State = DriveBrowserState.Loading;
+        Assert.True(document.IsRefreshing);
+        Assert.False(document.IsBlockingLoading);
+        Assert.False(document.CanUpload);
+        document.State = DriveBrowserState.Faulted;
+        Assert.False(document.ShowBlockingFault);
+        document.OperationNotice = "错误";
+        document.OperationNoticeKind = DriveNoticeKind.Error;
+        Assert.True(document.IsOperationNoticeError);
+        document.OperationNoticeKind = DriveNoticeKind.Information;
+        Assert.False(document.IsOperationNoticeError);
+
+        foreach (var mode in Enum.GetValues<DriveContentMode>())
+        {
+            document.ContentMode = mode;
+            Assert.False(string.IsNullOrWhiteSpace(document.ActiveViewText));
+            Assert.False(string.IsNullOrWhiteSpace(document.EmptyStateTitle));
+            Assert.False(string.IsNullOrWhiteSpace(document.FaultStateTitle));
+        }
+
+        document.SortField = RemoteSortField.Name;
+        document.SortDescending = false;
+        Assert.Equal("名称", document.SortText);
+        Assert.Equal(" ↑", document.NameSortIndicator);
+        document.SortDescending = true;
+        Assert.Equal(" ↓", document.NameSortIndicator);
+        document.SortField = RemoteSortField.Size;
+        Assert.Equal("大小", document.SortText);
+        Assert.Equal(" ↓", document.SizeSortIndicator);
+        document.SortField = RemoteSortField.Time;
+        Assert.Equal("修改时间", document.SortText);
+        Assert.Equal(" ↓", document.TimeSortIndicator);
+
+        document.SelectedDetails = new RemoteFileDetails(1, new RemotePath("/apps/test/image.png"), "image.png", 1, false,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null, RemoteFileCategory.Image, 800, 600, 90, new Uri("https://thumb.test/a.png"));
+        Assert.Contains("800×600", document.DetailsSummary, StringComparison.Ordinal);
+        Assert.Contains("1:30", document.DetailsSummary, StringComparison.Ordinal);
+        Assert.True(document.HasSelectedThumbnail);
+
+        document.SearchKeyword = "报告";
+        document.SelectedSearchCategoryOption = BaiduDriveDocument.DefaultSearchCategoryOptions.Single(option => option.Category == RemoteFileCategory.Document);
+        Assert.Equal(RemoteFileCategory.Document, document.SearchCategory);
+        document.SelectedSearchCategoryOption = null;
+        Assert.Null(document.SearchCategory);
+
+        document.Account = null;
+        Assert.Equal("未登录", document.AccountDisplayName);
+        Assert.Equal("登录后显示容量", document.QuotaText);
+        Assert.Equal(0, document.QuotaPercent);
+        Assert.Equal(string.Empty, document.AccountAvatarText);
+        Assert.Equal(string.Empty, document.QuotaExpiryText);
+        document.Account = new AccountSnapshot("100", "带头像账号", 1, 100, 50, 2,
+            new Uri("https://avatar.test/a.png"), 50, true);
+        Assert.Equal("带头像账号", document.AccountDisplayName);
+        Assert.Equal(50, document.QuotaPercent);
+        Assert.Equal("头像信息可用", document.AccountAvatarText);
+        Assert.Equal("含限时容量", document.QuotaExpiryText);
+
+        document.SelectedDetails = null;
+        Assert.Equal(string.Empty, document.DetailsSummary);
+        Assert.False(document.HasSelectedThumbnail);
+        document.SelectedItem = null;
+        Assert.Equal("未选择项目", document.SelectionText);
+        Assert.Equal("下载", document.PrimaryActionText);
+    }
+
+    [Fact]
     public async Task 浏览命令覆盖目录分页排序空态与错误态()
     {
         var api = new ScenarioFileApi();

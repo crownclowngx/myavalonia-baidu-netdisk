@@ -41,6 +41,7 @@ public sealed partial class App : Avalonia.Application
                 registration.Services.AddSingleton<IBaiduSemanticSearchApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduUploadApi>(offlineApis);
                 registration.Services.AddSingleton<IBaiduDownloadApi>(offlineApis);
+                registration.Services.AddSingleton<IBaiduAccountSession, StandalonePreviewAccountSession>();
                 var demoTransfers = new StandaloneDemoTransferCoordinator();
                 registration.Services.AddSingleton<IBaiduTransferCoordinator>(demoTransfers);
                 registration.Services.AddSingleton<ITransferRuntimeLifecycle>(demoTransfers);

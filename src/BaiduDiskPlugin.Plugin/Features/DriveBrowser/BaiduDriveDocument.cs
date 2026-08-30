@@ -18,6 +18,7 @@ public enum DriveNoticeKind { Information, Error }
 public enum DriveFileOperation { None, CreateDirectory, Rename, Copy, Move, Delete }
 public enum DriveContentMode { Directory, Category, KeywordSearch, SessionIndex, SemanticSearch }
 public sealed record BreadcrumbItem(string DisplayName, RemotePath Path);
+public sealed record RemoteCategoryFilterOption(string DisplayName, RemoteFileCategory? Category);
 internal sealed record DriveLocation(RemotePath Path, int Start);
 internal enum DriveNavigationMode { Replace, PushHistory, Back }
 
@@ -162,7 +163,14 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     public DocumentPresentationState Presentation => _presentation;
     public event EventHandler? PresentationChanged;
     public ReadOnlyObservableCollection<RemoteItemRowViewModel> Items { get; }
-    public IReadOnlyList<RemoteFileCategory> SearchCategories { get; } = Enum.GetValues<RemoteFileCategory>();
+    public static IReadOnlyList<RemoteCategoryFilterOption> DefaultSearchCategoryOptions { get; } =
+    [
+        new("全部分类", null), new("视频", RemoteFileCategory.Video), new("音频", RemoteFileCategory.Audio),
+        new("图片", RemoteFileCategory.Image), new("文档", RemoteFileCategory.Document),
+        new("应用", RemoteFileCategory.Application), new("其他", RemoteFileCategory.Other),
+        new("种子", RemoteFileCategory.Torrent)
+    ];
+    public IReadOnlyList<RemoteCategoryFilterOption> SearchCategoryOptions => DefaultSearchCategoryOptions;
 
     [ObservableProperty] private AccountSnapshot? _account;
     [ObservableProperty] private RemotePath _currentPath = RemotePath.Root;
@@ -190,6 +198,7 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     [ObservableProperty] private bool _searchInApplicationRoot = true;
     [ObservableProperty] private bool _searchRecursively = true;
     [ObservableProperty] private RemoteFileCategory? _searchCategory;
+    [ObservableProperty] private RemoteCategoryFilterOption? _selectedSearchCategoryOption;
     [ObservableProperty] private string _indexStatusText = "会话索引尚未建立";
     [ObservableProperty] private SemanticSearchCapability _semanticCapability;
     [ObservableProperty] private string _semanticQuery = string.Empty;
@@ -249,6 +258,17 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         DriveContentMode.SemanticSearch => "语义搜索",
         _ => "目录"
     };
+    public string EmptyStateTitle => ContentMode switch
+    {
+        DriveContentMode.KeywordSearch => "没有匹配的关键词结果",
+        DriveContentMode.SessionIndex => "会话索引中没有匹配项",
+        DriveContentMode.SemanticSearch => "语义搜索没有结果",
+        DriveContentMode.Category => "当前分类为空",
+        _ => "当前目录为空"
+    };
+    public string FaultStateTitle => ContentMode is DriveContentMode.KeywordSearch or DriveContentMode.SemanticSearch
+        ? "搜索失败"
+        : "目录加载失败";
     public string DetailsSummary => SelectedDetails is null ? string.Empty
         : $"创建：{SelectedDetails.CreatedAt.LocalDateTime:yyyy-MM-dd HH:mm} · 修改：{SelectedDetails.ModifiedAt.LocalDateTime:yyyy-MM-dd HH:mm}"
           + (SelectedDetails.Width is { } width && SelectedDetails.Height is { } height ? $" · {width}×{height}" : string.Empty)
@@ -399,6 +419,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
     {
         OnPropertyChanged(nameof(IsCategoryView));
         OnPropertyChanged(nameof(ActiveViewText));
+        OnPropertyChanged(nameof(EmptyStateTitle));
+        OnPropertyChanged(nameof(FaultStateTitle));
         ShowDirectoryViewCommand.NotifyCanExecuteChanged();
     }
 
@@ -420,6 +442,8 @@ public sealed partial class BaiduDriveDocument : ObservableObject, IPluginDocume
         BuildIndexCommand.NotifyCanExecuteChanged();
         SearchIndexCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnSelectedSearchCategoryOptionChanged(RemoteCategoryFilterOption? value) => SearchCategory = value?.Category;
 
     partial void OnSemanticCapabilityChanged(SemanticSearchCapability value)
     {
