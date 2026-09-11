@@ -1,5 +1,7 @@
 # BaiduDiskPlugin 开发快速开始
 
+- [V6.1 图标同步升级](plan-history/v6.1-plugin-icons.md)：入口映射、依赖边界和验证结果。
+
 本解决方案用于开发 `myavalonia.plugin.baidu.netdisk` Managed Plugin。它把真实插件、独立 Avalonia 开发窗口和
 自动化测试放在同一个解决方案中，使界面与业务代码既能快速预览，也能由 MyAvaloniaManagement Host
 按正式插件协议加载。

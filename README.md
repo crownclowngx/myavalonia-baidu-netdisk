@@ -1,5 +1,8 @@
 # BaiduDiskPlugin
 
+> V6.1 图标同步升级：插件 `1.0.1`，Core/UI SDK `3.4.0`，Build `1.1.3`。
+> 图标映射、兼容边界与验证命令见 [专用说明](docs/plan-history/v6.1-plugin-icons.md)。
+
 百度网盘 Managed Plugin 的 V2 实验性实现，提供设备码登录、全部文件根目录浏览、上传/断点下载、
 文件管理、详情与分类、关键词搜索、受控会话索引、条件语义搜索，以及稳定后台传输中心。
 

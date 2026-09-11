@@ -4,10 +4,10 @@
     <ManagedPlugin>true</ManagedPlugin>
     <ManagedPluginId>myavalonia.plugin.baidu.netdisk</ManagedPluginId>
     <ManagedPluginDirectoryName>BaiduDiskPlugin</ManagedPluginDirectoryName>
-    <PluginVersion>1.0.0</PluginVersion>
+    <PluginVersion>1.0.1</PluginVersion>
     <ManagedPluginRuntimeIdentifier>win-x64</ManagedPluginRuntimeIdentifier>
     <ManagedPluginEntryType>BaiduDiskPlugin.Plugin.BaiduDiskPluginModule</ManagedPluginEntryType>
-    <ManagedPluginSdkMinInclusive>3.3.0</ManagedPluginSdkMinInclusive>
+    <ManagedPluginSdkMinInclusive>3.4.0</ManagedPluginSdkMinInclusive>
     <ManagedPluginSdkMaxExclusive>4.0.0</ManagedPluginSdkMaxExclusive>
   </PropertyGroup>
 

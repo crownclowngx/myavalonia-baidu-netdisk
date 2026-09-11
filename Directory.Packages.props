@@ -11,9 +11,9 @@
     <PackageVersion Include="Flurl.Http" Version="[4.0.2]" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[18.8.1]" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="[10.0.0]" />
-    <PackageVersion Include="MyAvaloniaManagement.Plugin.Build" Version="[1.1.2]" />
-    <PackageVersion Include="MyAvaloniaManagement.PluginSdk" Version="[3.3.0]" />
-    <PackageVersion Include="MyAvaloniaManagement.PluginSdk.UI" Version="[3.3.0]" />
+    <PackageVersion Include="MyAvaloniaManagement.Plugin.Build" Version="[1.1.3]" />
+    <PackageVersion Include="MyAvaloniaManagement.PluginSdk" Version="[3.4.0]" />
+    <PackageVersion Include="MyAvaloniaManagement.PluginSdk.UI" Version="[3.4.0]" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="[10.0.0]" />
     <PackageVersion Include="xunit" Version="[2.9.3]" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="[3.1.5]" />
